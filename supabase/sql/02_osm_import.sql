@@ -1,5 +1,5 @@
 -- Mahallo: Toshkent do'konlarini OpenStreetMap'dan yuklash
--- 01_schema.sql dan keyin ishga tushiriladi. 1-3 daqiqa davom etishi mumkin.
+-- 01_schema.sql dan keyin ishga tushiriladi. Funksiyani saqlaydi; importning o'zi alohida chaqiriladi.
 -- Ma'lumot: © OpenStreetMap hissadorlari, ODbL litsenziyasi.
 
 create extension if not exists http with schema extensions;
@@ -7,9 +7,12 @@ create extension if not exists http with schema extensions;
 create or replace function public.import_osm_tashkent()
 returns integer language plpgsql security definer set search_path = '' as $$
 declare
-  q    text;
-  resp extensions.http_response;
-  n    integer;
+  q      text;
+  resp   extensions.http_response;
+  url    text;
+  ok     boolean := false;
+  errs   text := '';
+  n      integer;
 begin
   -- Toshkent shahri chegarasi atrofidagi to'rtburchak (janub, g'arb, shimol, sharq)
   q := '[out:json][timeout:180];('
@@ -18,13 +21,28 @@ begin
     || ');out center tags;';
 
   perform extensions.http_set_curlopt('CURLOPT_TIMEOUT', '240');
-  resp := extensions.http_post(
-    'https://overpass-api.de/api/interpreter',
-    'data=' || extensions.urlencode(q),
-    'application/x-www-form-urlencoded');
 
-  if resp.status <> 200 then
-    raise exception 'Overpass javob bermadi (status %). Bir necha daqiqadan keyin qayta urinib ko''ring.', resp.status;
+  -- Bir server band bo'lsa, keyingisini sinaymiz
+  foreach url in array array[
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
+  ] loop
+    begin
+      resp := extensions.http_post(url, 'data=' || extensions.urlencode(q), 'application/x-www-form-urlencoded');
+      if resp.status = 200 and left(ltrim(resp.content), 1) = '{' then
+        ok := true;
+        exit;
+      end if;
+      errs := errs || url || ' -> ' || resp.status || '; ';
+    exception when others then
+      errs := errs || url || ' -> ' || sqlerrm || '; ';
+    end;
+  end loop;
+
+  if not ok then
+    raise exception 'OSM serverlari javob bermadi. Bir necha daqiqadan keyin qayta urinib ko''ring. (%)', errs;
   end if;
 
   insert into public.shops (osm_type, osm_id, name, category, osm_shop, address, phone, website, opening_hours, location, source)
@@ -56,7 +74,8 @@ end $$;
 -- Bu funksiyani faqat admin chaqira oladi
 revoke execute on function public.import_osm_tashkent() from public, anon, authenticated;
 
-select public.import_osm_tashkent() as yuklangan_dokonlar;
+select 'Tayyor: import funksiyasi saqlandi' as natija;
 
-select category as tur, count(*) as soni
-from public.shops group by category order by soni desc;
+-- Keyin ALOHIDA so'rov sifatida ishga tushiring:
+-- select public.import_osm_tashkent() as yuklangan_dokonlar;
+-- select category as tur, count(*) as soni from public.shops group by category order by soni desc;
