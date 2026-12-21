@@ -1,0 +1,460 @@
+import { SUPABASE_URL, SUPABASE_KEY, MAP_STYLE, DEFAULT_CENTER } from './config.js';
+import { isOpenNow, todayText, weekText } from './hours.js';
+
+const maplibregl = window.maplibregl;
+const tg = window.Telegram?.WebApp;
+const inTelegram = !!tg?.initData;
+
+// ---------- Turlar ----------
+const CATS = [
+  ['oziq-ovqat', '🛒', 'Oziq-ovqat', '#16a34a'],
+  ['non-shirinlik', '🥖', 'Non va shirinlik', '#d97706'],
+  ['dorixona', '💊', 'Dorixona', '#0d9488'],
+  ['gosht-sut', '🥩', "Go'sht va sut", '#dc2626'],
+  ['meva-sabzavot', '🍎', 'Meva-sabzavot', '#65a30d'],
+  ['bozor', '🧺', 'Bozor', '#92400e'],
+  ['kiyim', '👕', 'Kiyim', '#9333ea'],
+  ['elektronika', '📱', 'Elektronika', '#2563eb'],
+  ['uy-qurilish', '🔨', 'Uy va qurilish', '#ea580c'],
+  ['gozallik', '💄', "Go'zallik", '#db2777'],
+  ['avto', '🚗', 'Avto', '#475569'],
+  ['boshqa', '🏪', 'Boshqa', '#6b7280'],
+];
+const CAT = Object.fromEntries(CATS.map(([id, icon, label, color]) => [id, { id, icon, label, color }]));
+
+// Nomsiz do'konlar uchun OSM turi tarjimasi
+const SHOP_UZ = {
+  convenience: "Oziq-ovqat do'koni", supermarket: 'Supermarket', grocery: "Oziq-ovqat do'koni",
+  general: "Universal do'kon", department_store: 'Univermag', kiosk: 'Kiosk', wholesale: 'Ulgurji savdo',
+  bakery: 'Novvoyxona', pastry: 'Qandolatchilik', confectionery: 'Shirinliklar',
+  butcher: 'Qassob', dairy: 'Sut mahsulotlari', greengrocer: 'Meva-sabzavot',
+  pharmacy: 'Dorixona', chemist: 'Maishiy kimyo', marketplace: 'Bozor',
+  clothes: 'Kiyim-kechak', shoes: 'Poyabzal', mobile_phone: 'Telefonlar', electronics: 'Elektronika',
+  computer: 'Kompyuterlar', appliance: 'Maishiy texnika', hardware: "Xo'jalik mollari",
+  building_materials: 'Qurilish mollari', furniture: 'Mebel', beauty: "Go'zallik saloni",
+  cosmetics: 'Kosmetika', hairdresser: 'Sartaroshxona', car_parts: 'Avto ehtiyot qismlar',
+  car_repair: 'Avtoservis', car: 'Avtosalon', tyres: 'Shinalar', alcohol: 'Ichimliklar',
+  beverages: 'Ichimliklar', florist: 'Gullar', books: 'Kitoblar', stationery: 'Kanselyariya',
+  gift: "Sovg'alar", toys: "O'yinchoqlar", optician: 'Optika', jewelry: 'Zargarlik', mall: 'Savdo markazi',
+  copyshop: "Nusxa ko'chirish", laundry: 'Kir yuvish', dry_cleaning: 'Kimyoviy tozalash', pet: 'Uy hayvonlari',
+  sports: 'Sport mollari', variety_store: "Arzon do'kon", second_hand: "Ikkinchi qo'l",
+};
+
+// ---------- Holat ----------
+const state = { cats: new Set(), openOnly: false, shops: [], selectedId: null, picking: false };
+
+// ---------- Yordamchilar ----------
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function toast(msg, ms = 2800) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => (t.hidden = true), ms);
+}
+
+async function rpc(fn, args) {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  const text = await r.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch {}
+  if (!r.ok) throw new Error(data?.message || `Xato ${r.status}`);
+  return data;
+}
+
+const shopKind = (s) => SHOP_UZ[s.osm_shop] || CAT[s.category]?.label || "Do'kon";
+const shopTitle = (s) => s.name || shopKind(s);
+
+// Foydalanuvchi belgisi (3 soat) ish vaqtidan ustun
+function statusOf(s) {
+  if (s.reported_open !== null && s.reported_open !== undefined) return { open: s.reported_open, by: 'report' };
+  const o = isOpenNow(s.opening_hours);
+  return { open: o, by: o === null ? null : 'hours' };
+}
+
+const distText = (m) => m == null ? '' : m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1)} km`;
+
+function minutesAgo(ts) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(ts).getTime()) / 60000));
+  return m < 1 ? 'hozirgina' : m < 60 ? `${m} daqiqa oldin` : `${Math.floor(m / 60)} soat oldin`;
+}
+
+// ---------- Telegram ----------
+if (inTelegram) {
+  tg.ready();
+  tg.expand();
+  try { tg.disableVerticalSwipes?.(); } catch {}
+  document.documentElement.dataset.theme = tg.colorScheme === 'dark' ? 'dark' : 'light';
+  tg.BackButton.onClick(() => {
+    if ($('#addDlg').open) $('#addDlg').close();
+    else if (state.picking) stopPick();
+    else closeSheet();
+  });
+}
+
+// ---------- Filtr tugmalari ----------
+function renderChips() {
+  $('#chips').innerHTML =
+    `<button class="chip all" data-cat="" aria-pressed="${state.cats.size === 0}">Hammasi</button>` +
+    CATS.map(([id, icon, label, color]) =>
+      `<button class="chip" data-cat="${id}" style="--c:${color}" aria-pressed="${state.cats.has(id)}"><span class="ic">${icon}</span>${label}</button>`
+    ).join('');
+}
+$('#chips').addEventListener('click', (e) => {
+  const b = e.target.closest('.chip');
+  if (!b) return;
+  const c = b.dataset.cat;
+  if (!c) state.cats.clear();
+  else if (state.cats.has(c)) state.cats.delete(c);
+  else state.cats.add(c);
+  renderChips();
+  tg?.HapticFeedback?.selectionChanged();
+  load();
+});
+renderChips();
+
+$('#btnOpen').addEventListener('click', () => {
+  state.openOnly = !state.openOnly;
+  $('#btnOpen').setAttribute('aria-pressed', state.openOnly);
+  tg?.HapticFeedback?.selectionChanged();
+  draw();
+});
+
+// ---------- Pin rasmlari (kanvasda chiziladi) ----------
+// st: 1 ochiq, 0 yopiq, 2 noma'lum
+function makePin(color, emoji, st) {
+  const pr = 2, w = 44, h = 52;
+  const c = document.createElement('canvas');
+  c.width = w * pr; c.height = h * pr;
+  const x = c.getContext('2d');
+  x.scale(pr, pr);
+  const cx = w / 2, cy = 20, r = 17;
+  x.fillStyle = 'rgba(0,0,0,.18)';
+  x.beginPath(); x.ellipse(cx, h - 3, 6, 2.5, 0, 0, Math.PI * 2); x.fill();
+  x.beginPath();
+  x.arc(cx, cy, r, Math.PI * 0.78, Math.PI * 2.22);
+  x.lineTo(cx, h - 5);
+  x.closePath();
+  x.fillStyle = st === 0 ? '#9aa3a0' : color;
+  x.strokeStyle = '#fff'; x.lineWidth = 2.5;
+  x.fill(); x.stroke();
+  x.beginPath(); x.arc(cx, cy, r - 4, 0, Math.PI * 2);
+  x.fillStyle = '#fff'; x.fill();
+  x.globalAlpha = st === 0 ? 0.55 : 1;
+  x.font = '17px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(emoji, cx, cy + 1);
+  x.globalAlpha = 1;
+  if (st !== 2) {
+    x.beginPath(); x.arc(cx + 13, cy - 13, 5.5, 0, Math.PI * 2);
+    x.fillStyle = st === 1 ? '#16a34a' : '#e5484d'; x.fill();
+    x.strokeStyle = '#fff'; x.lineWidth = 2; x.stroke();
+  }
+  return { width: c.width, height: c.height, data: x.getImageData(0, 0, c.width, c.height).data };
+}
+
+// ---------- Xarita ----------
+const map = new maplibregl.Map({
+  container: 'map',
+  style: MAP_STYLE,
+  center: DEFAULT_CENTER,
+  zoom: 15,
+  minZoom: 10,
+  maxZoom: 19,
+  attributionControl: { compact: true, customAttribution: "Do'konlar: © OpenStreetMap hissadorlari" },
+});
+window.__map = map;
+
+const geolocate = new maplibregl.GeolocateControl({
+  positionOptions: { enableHighAccuracy: true },
+  trackUserLocation: false,
+  showUserLocation: true,
+  fitBoundsOptions: { maxZoom: 15.5 },
+});
+map.addControl(geolocate, 'bottom-right');
+$('#btnLocate').addEventListener('click', () => geolocate.trigger());
+geolocate.on('error', () => toast("Joylashuvni aniqlab bo'lmadi. Xaritani qo'lda suring."));
+
+map.on('load', () => {
+  // Uslubdagi POI belgilarini yashiramiz - bizning pinlar ko'rinsin
+  for (const l of map.getStyle().layers) {
+    if (/poi/i.test(l.id)) map.setLayoutProperty(l.id, 'visibility', 'none');
+  }
+  for (const [id, icon, , color] of CATS) {
+    for (const st of [0, 1, 2]) map.addImage(`pin-${id}-${st}`, makePin(color, icon, st), { pixelRatio: 2 });
+  }
+
+  map.addSource('shops', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  const colorExpr = ['match', ['get', 'category'], ...CATS.flatMap(([id, , , c]) => [id, c]), '#6b7280'];
+  map.addLayer({
+    id: 'shops-dot', type: 'circle', source: 'shops', maxzoom: 14.5,
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 3, 14.5, 6],
+      'circle-color': ['case', ['==', ['get', 'st'], 0], '#9aa3a0', colorExpr],
+      'circle-stroke-width': 1.5, 'circle-stroke-color': '#fff',
+    },
+  });
+  map.addLayer({
+    id: 'shops-sel', type: 'circle', source: 'shops', filter: ['==', ['get', 'id'], -1],
+    paint: { 'circle-radius': 24, 'circle-color': 'rgba(14,124,102,.18)', 'circle-stroke-width': 2, 'circle-stroke-color': '#0e7c66', 'circle-translate': [0, -26] },
+  });
+  map.addLayer({
+    id: 'shops-pin', type: 'symbol', source: 'shops', minzoom: 14.5,
+    layout: {
+      'icon-image': ['concat', 'pin-', ['get', 'category'], '-', ['to-string', ['get', 'st']]],
+      'icon-anchor': 'bottom',
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 14.5, 0.75, 17, 1],
+      'icon-allow-overlap': true,
+      'symbol-sort-key': ['get', 'sort'],
+      'text-field': ['step', ['zoom'], '', 16.5, ['get', 'title']],
+      'text-font': ['Noto Sans Regular'],
+      'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.3], 'text-max-width': 9, 'text-optional': true,
+    },
+    paint: { 'text-color': '#1f2a26', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6 },
+  });
+
+  for (const layer of ['shops-dot', 'shops-pin']) {
+    map.on('click', layer, (e) => {
+      if (state.picking) return;
+      const s = state.shops.find((x) => x.id === e.features[0].properties.id);
+      if (s) openSheet(s);
+    });
+    map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
+    map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
+  }
+  map.on('click', (e) => {
+    if (state.picking || $('#sheet').hidden) return;
+    const hit = map.queryRenderedFeatures(e.point, { layers: ['shops-dot', 'shops-pin'] });
+    if (!hit.length) closeSheet();
+  });
+
+  load();
+  if ('geolocation' in navigator) geolocate.trigger();
+});
+
+map.on('moveend', () => {
+  clearTimeout(load._t);
+  load._t = setTimeout(load, 250);
+});
+map.on('error', (e) => console.warn('map', e?.error?.message || e));
+
+// ---------- Ma'lumot yuklash ----------
+let loadSeq = 0;
+function showHint(text) {
+  const h = $('#hint');
+  h.textContent = text || '';
+  h.hidden = !text;
+}
+async function load() {
+  if (!map.getSource('shops')) return;
+  if (map.getZoom() < 13) {
+    showHint("Do'konlarni ko'rish uchun yaqinlashtiring");
+    state.shops = [];
+    draw();
+    return;
+  }
+  const c = map.getCenter();
+  const radius = Math.min(5000, Math.ceil(c.distanceTo(map.getBounds().getNorthEast())));
+  const seq = ++loadSeq;
+  $('#spin').hidden = false;
+  try {
+    const rows = await rpc('nearby_shops', {
+      p_lat: c.lat, p_lng: c.lng, p_radius_m: radius,
+      p_categories: state.cats.size ? [...state.cats] : null, p_limit: 500,
+    });
+    if (seq !== loadSeq) return;
+    state.shops = rows;
+    draw();
+  } catch (err) {
+    if (seq !== loadSeq) return;
+    console.error(err);
+    toast("Do'konlarni yuklab bo'lmadi. Internetni tekshiring.");
+  } finally {
+    if (seq === loadSeq) $('#spin').hidden = true;
+  }
+}
+
+function draw() {
+  const src = map.getSource('shops');
+  if (!src) return;
+  const feats = [];
+  let open = 0;
+  for (const s of state.shops) {
+    const st = statusOf(s);
+    if (st.open === true) open++;
+    if (state.openOnly && st.open !== true) continue;
+    const code = st.open === true ? 1 : st.open === false ? 0 : 2;
+    feats.push({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [s.lng, s.lat] },
+      properties: { id: s.id, category: s.category, title: s.name || '', st: code, sort: code === 1 ? 2 : code === 2 ? 1 : 0 },
+    });
+  }
+  src.setData({ type: 'FeatureCollection', features: feats });
+
+  const n = state.shops.length;
+  $('#count').textContent = !n ? "Yaqin atrofdagi do'konlar"
+    : state.openOnly ? `${feats.length} ta do'kon hozir ochiq`
+    : `${n}${n >= 500 ? '+' : ''} ta do'kon · ${open} tasi ochiq`;
+
+  if (map.getZoom() < 13) return;
+  if (state.openOnly && n && !feats.length) showHint("Bu yerda ochiqligi ma'lum do'kon yo'q");
+  else if (!n) showHint("Bu atrofda do'kon topilmadi");
+  else showHint('');
+}
+
+// ---------- Do'kon kartochkasi ----------
+function openSheet(s) {
+  state.selectedId = s.id;
+  map.setFilter('shops-sel', ['==', ['get', 'id'], s.id]);
+  const st = statusOf(s);
+  const cat = CAT[s.category] || CAT.boshqa;
+  const today = todayText(s.opening_hours);
+  const week = weekText(s.opening_hours);
+  const todayIdx = (new Date(Date.now() + 5 * 3600e3).getUTCDay() + 6) % 7;
+  const cls = st.open === true ? 'open' : st.open === false ? 'closed' : 'unknown';
+  const label = st.open === true ? 'Hozir ochiq' : st.open === false ? 'Hozir yopiq' : "Holati noma'lum";
+  const note = st.by === 'report' ? `Foydalanuvchi belgiladi · ${minutesAgo(s.reported_at)}`
+    : st.by === 'hours' ? "Ish vaqti jadvali bo'yicha"
+    : "Bilsangiz, pastda belgilab qo'ying";
+  const dest = `${s.lat},${s.lng}`;
+  const sub = [s.name ? shopKind(s) : cat.label, s.distance_m != null && `${distText(s.distance_m)} uzoqlikda`].filter(Boolean).join(' · ');
+
+  $('#sheet').innerHTML = `
+    <div class="grip"></div>
+    <button class="close" id="sheetClose" aria-label="Yopish">✕</button>
+    <div class="head">
+      <div class="avatar" style="--c:${cat.color}">${cat.icon}</div>
+      <div>
+        <h2>${esc(shopTitle(s))}</h2>
+        <div class="sub">${esc(sub)}</div>
+      </div>
+    </div>
+    <span class="badge ${cls}"><span class="dot"></span>${label}</span>
+    <div class="note">${esc(note)}</div>
+    <div class="cards">
+      <div class="card"><div class="i">🕒</div><div class="t">
+        <small>Ish vaqti</small>
+        ${today ? `<b>Bugun: ${esc(today)}</b>` : `<span>Ko'rsatilmagan</span>`}
+        ${week && week.length > 1 ? `<div class="week">${week.map(([d, t], i) =>
+          `<span class="d ${i === todayIdx ? 'today' : ''}">${d}</span><span class="${i === todayIdx ? 'today' : ''}">${esc(t)}</span>`).join('')}</div>` : ''}
+      </div></div>
+      ${s.address ? `<div class="card"><div class="i">📍</div><div class="t"><small>Manzil</small>${esc(s.address)}</div></div>` : ''}
+      ${s.phone ? `<div class="card"><div class="i">📞</div><div class="t"><small>Telefon</small><a href="tel:${esc(s.phone.replace(/[^\d+]/g, ''))}">${esc(s.phone)}</a></div></div>` : ''}
+    </div>
+    <div class="ask">
+      <p>Hozir ochiqmi?<small>Belgingiz 3 soat davomida boshqalarga yordam beradi</small></p>
+      <div class="row">
+        <button class="btn open ${st.by === 'report' && st.open ? 'on' : ''}" data-report="1">✓ Ochiq</button>
+        <button class="btn closed ${st.by === 'report' && st.open === false ? 'on' : ''}" data-report="0">✕ Yopiq</button>
+      </div>
+    </div>
+    <div class="links">
+      <a class="btn soft" target="_blank" rel="noopener" href="https://yandex.uz/maps/?rtext=~${dest}&rtt=pd">🧭 Yandex</a>
+      <a class="btn soft" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${dest}">🗺 Google</a>
+    </div>
+    ${s.osm_shop ? `<div class="osm">Ma'lumot manbasi: OpenStreetMap</div>` : ''}
+  `;
+  $('#sheet').hidden = false;
+  $('#sheet').scrollTop = 0;
+  if (inTelegram) tg.BackButton.show();
+}
+
+function closeSheet() {
+  $('#sheet').hidden = true;
+  state.selectedId = null;
+  if (map.getLayer('shops-sel')) map.setFilter('shops-sel', ['==', ['get', 'id'], -1]);
+  if (inTelegram) tg.BackButton.hide();
+}
+
+$('#sheet').addEventListener('click', async (e) => {
+  if (e.target.closest('#sheetClose')) return closeSheet();
+  const b = e.target.closest('[data-report]');
+  if (!b) return;
+  const id = state.selectedId;
+  const isOpen = b.dataset.report === '1';
+  const key = 'rep:' + id;
+  try {
+    const last = +localStorage.getItem(key) || 0;
+    if (Date.now() - last < 30 * 60 * 1000) return toast("Rahmat! Bu do'konni yaqinda belgilagansiz.");
+  } catch {}
+  b.disabled = true;
+  try {
+    await rpc('report_status', { p_shop_id: id, p_is_open: isOpen });
+    try { localStorage.setItem(key, String(Date.now())); } catch {}
+    const s = state.shops.find((x) => x.id === id);
+    if (s) { s.reported_open = isOpen; s.reported_at = new Date().toISOString(); openSheet(s); draw(); }
+    tg?.HapticFeedback?.notificationOccurred('success');
+    toast('Rahmat! Belgingiz saqlandi 🙌');
+  } catch (err) {
+    toast("Saqlab bo'lmadi: " + err.message);
+    b.disabled = false;
+  }
+});
+
+// ---------- Do'kon qo'shish ----------
+function startPick() {
+  closeSheet();
+  state.picking = true;
+  document.body.classList.add('picking');
+  $('#pickBar').hidden = false;
+  if (inTelegram) tg.BackButton.show();
+  if (map.getZoom() < 16.5) map.easeTo({ zoom: 17.5, duration: 500 });
+}
+function stopPick() {
+  state.picking = false;
+  document.body.classList.remove('picking');
+  $('#pickBar').hidden = true;
+  if (inTelegram) tg.BackButton.hide();
+}
+$('#btnAdd').addEventListener('click', startPick);
+$('#pickCancel').addEventListener('click', stopPick);
+
+const dlg = $('#addDlg');
+const form = $('#addForm');
+$('#addCats').innerHTML = CATS.map(([id, icon, label], i) =>
+  `<label><input type="radio" name="category" value="${id}" ${i === 0 ? 'checked' : ''}><span><b>${icon}</b>${label}</span></label>`).join('');
+
+function syncTimes() { $('#times').hidden = form.hmode.value !== 'times'; }
+form.addEventListener('change', (e) => { if (e.target.name === 'hmode') syncTimes(); });
+
+$('#pickOk').addEventListener('click', () => {
+  form.reset();
+  $('#addErr').hidden = true;
+  syncTimes();
+  dlg.showModal();
+});
+$('#addCancel').addEventListener('click', () => dlg.close());
+dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const c = map.getCenter();
+  const mode = form.hmode.value;
+  const hours = mode === 'allday' ? '24/7'
+    : mode === 'times' && form.from.value && form.to.value ? `Mo-Su ${form.from.value}-${form.to.value}` : null;
+  const btn = form.querySelector('[type=submit]');
+  btn.disabled = true;
+  try {
+    await rpc('add_shop', {
+      p_name: form.elements.namedItem('name').value.trim(), p_category: form.category.value,
+      p_lat: c.lat, p_lng: c.lng, p_opening_hours: hours,
+    });
+    dlg.close();
+    stopPick();
+    tg?.HapticFeedback?.notificationOccurred('success');
+    toast("Rahmat! Do'kon xaritaga qo'shildi 🎉");
+    load();
+  } catch (err) {
+    $('#addErr').textContent = err.message;
+    $('#addErr').hidden = false;
+  } finally {
+    btn.disabled = false;
+  }
+});
