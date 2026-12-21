@@ -2,14 +2,16 @@
 // Supabase Edge Function. Bot tokeni Supabase Secrets'dagi TELEGRAM_BOT_TOKEN'dan olinadi.
 //
 // Sozlash: funksiyani joylab, JWT tekshiruvini o'chiring va brauzerda bir marta oching:
-//   https://<loyiha>.supabase.co/functions/v1/telegram-bot?setup=1
+//   https://<loyiha>.supabase.co/functions/v1/Telegram-bot?setup=1
 
 const TOKEN = Deno.env.get('TELEGRAM_BOT_TOKEN') ?? '';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 // Ochiq (publishable) kalit - faqat o'qish uchun, maxfiy emas
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') || 'sb_publishable_bBeFicSZ0Tj7WRCZe_24Mg_e4MxSw-W';
 const SITE = 'https://elyormirzo.github.io/mahallo/';
-const FN_URL = `${SUPABASE_URL}/functions/v1/telegram-bot`;
+// Supabase'dagi funksiya nomi (katta-kichik harf muhim)
+const FN_NAME = Deno.env.get('MAHALLO_BOT_FN') || 'Telegram-bot';
+const FN_URL = `${SUPABASE_URL}/functions/v1/${FN_NAME}`;
 
 const CAT_ICON: Record<string, string> = {
   'oziq-ovqat': '🛒', 'non-shirinlik': '🥖', 'dorixona': '💊', 'gosht-sut': '🥩',
