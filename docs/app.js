@@ -184,8 +184,14 @@ geolocate.on('error', () => toast("Joylashuvni aniqlab bo'lmadi. Xaritani qo'lda
 map.on('load', () => {
   // Uslubdagi POI belgilarini yashiramiz - bizning pinlar ko'rinsin
   for (const l of map.getStyle().layers) {
-    if (/poi/i.test(l.id)) map.setLayoutProperty(l.id, 'visibility', 'none');
+    if (/poi/i.test(l.id)) { map.setLayoutProperty(l.id, 'visibility', 'none'); continue; }
+    // Yozuvlar: o'zbekcha nom, bo'lmasa mahalliy nom
+    if (l.type === 'symbol' && /name/.test(JSON.stringify(l.layout?.['text-field'] ?? ''))) {
+      map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:uz'], ['get', 'name'], ['get', 'name:latin']]);
+    }
   }
+  // Manba yozuvini kichik ⓘ belgisiga yig'amiz
+  document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
   for (const [id, icon, , color] of CATS) {
     for (const st of [0, 1, 2]) map.addImage(`pin-${id}-${st}`, makePin(color, icon, st), { pixelRatio: 2 });
   }
