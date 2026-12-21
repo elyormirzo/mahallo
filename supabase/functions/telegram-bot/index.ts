@@ -192,6 +192,18 @@ Deno.serve(async (req) => {
     );
   }
 
+  // Holatni tekshirish (token ko'rsatilmaydi)
+  if (req.method === 'GET' && url.searchParams.has('info')) {
+    const info = await tg('getWebhookInfo', {});
+    const r = info.result ?? {};
+    return Response.json({
+      webhook_url: r.url, pending: r.pending_update_count,
+      last_error: r.last_error_message ?? null,
+      last_error_at: r.last_error_date ? new Date(r.last_error_date * 1000).toISOString() : null,
+      expected_url: FN_URL,
+    });
+  }
+
   if (req.method !== 'POST') return new Response('Mahallo bot', { status: 200 });
   if (req.headers.get('x-telegram-bot-api-secret-token') !== await webhookSecret()) {
     return new Response('forbidden', { status: 403 });
