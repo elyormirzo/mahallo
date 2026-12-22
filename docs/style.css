@@ -385,3 +385,5 @@ body.searching .chips { display: none; }
 }
 .geoask[hidden] { display: none; }
 .geoask p { margin: 0 0 12px; font-size: 15px; }
+
+.avatar.brandcat { background: color-mix(in srgb, var(--c) 18%, var(--bg)); border: 2px solid var(--c); }

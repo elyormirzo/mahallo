@@ -230,35 +230,6 @@ function makeLogoPin(b, st) {
 
 const brandOf = (s) => (s.name ? BRANDS.find((b) => b.re.test(s.name)) : null) || null;
 
-function makeBrandPin(color, text, st) {
-  const pr = 2, w = 44, h = 52;
-  const c = document.createElement('canvas');
-  c.width = w * pr; c.height = h * pr;
-  const x = c.getContext('2d');
-  x.scale(pr, pr);
-  const cx = w / 2, cy = 20, r = 17;
-  x.fillStyle = 'rgba(0,0,0,.18)';
-  x.beginPath(); x.ellipse(cx, h - 3, 6, 2.5, 0, 0, Math.PI * 2); x.fill();
-  x.beginPath();
-  x.arc(cx, cy, r, Math.PI * 0.78, Math.PI * 2.22);
-  x.lineTo(cx, h - 5);
-  x.closePath();
-  x.globalAlpha = st === 0 ? 0.45 : 1;
-  x.fillStyle = color; x.strokeStyle = '#fff'; x.lineWidth = 2.5;
-  x.fill(); x.stroke();
-  x.fillStyle = '#fff';
-  x.font = `800 ${text.length >= 3 ? 10 : text.length === 2 ? 12.5 : 16}px Inter, system-ui, sans-serif`;
-  x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillText(text, cx, cy + 1);
-  x.globalAlpha = 1;
-  if (st !== 2) {
-    x.beginPath(); x.arc(cx + 13, cy - 13, 5.5, 0, Math.PI * 2);
-    x.fillStyle = st === 1 ? '#16a34a' : '#e5484d'; x.fill();
-    x.strokeStyle = '#fff'; x.lineWidth = 2; x.stroke();
-  }
-  return { width: c.width, height: c.height, data: x.getImageData(0, 0, c.width, c.height).data };
-}
-
 function makePin(color, emoji, st) {
   const pr = 2, w = 44, h = 52;
   const c = document.createElement('canvas');
@@ -348,9 +319,13 @@ map.on('load', () => {
   for (const [id, icon, , color] of CATS) {
     for (const st of [0, 1, 2]) map.addImage(`pin-${id}-${st}`, makePin(color, icon, st), { pixelRatio: 2 });
   }
-  for (const b of BRANDS) {
-    for (const st of [0, 1, 2]) map.addImage(`brand-${b.key}-${st}`, makeBrandPin(b.color, b.text, st), { pixelRatio: 2 });
-  }
+  // Tarmoq pinlari: brend rangi + tur belgisi (masalan Korzinka: qizil pin, ichida 🛒) - kerak bo'lganda chiziladi
+  map.on('styleimagemissing', (e) => {
+    const m = /^bp-([^:]+):([^:]+):(\d)$/.exec(e.id);
+    if (!m || map.hasImage(e.id)) return;
+    const b = BRAND[m[1]], cat = CAT[m[2]] || CAT.boshqa;
+    if (b) map.addImage(e.id, makePin(b.color, cat.icon, +m[3]), { pixelRatio: 2 });
+  });
   // Logotiplar yuklangach, harfli belgilar o'rniga logotipli pinlar
   brandLogosReady.then(() => {
     for (const b of BRANDS) {
@@ -472,7 +447,7 @@ function draw() {
       geometry: { type: 'Point', coordinates: [s.lng, s.lat] },
       properties: {
         id: s.id, category: s.category, title: realName(s) || '', st: code, sort: (code === 1 ? 4 : code === 2 ? 2 : 0) + (b ? 1 : 0),
-        icon: b ? `brand-${b.key}-${code}` : `pin-${s.category}-${code}`,
+        icon: b ? (b.img ? `brand-${b.key}-${code}` : `bp-${b.key}:${s.category}:${code}`) : `pin-${s.category}-${code}`,
       },
     });
   }
@@ -512,7 +487,7 @@ function openSheet(s) {
     <div class="grip"></div>
     <button class="close" id="sheetClose" aria-label="Yopish">✕</button>
     <div class="head">
-      ${brand?.logo ? `<div class="avatar logo"><img src="${brand.logo}" alt="${esc(brand.label)}"></div>` : brand ? `<div class="avatar brand" style="--b:${brand.color}">${esc(brand.text)}</div>` : `<div class="avatar" style="--c:${cat.color}">${cat.icon}</div>`}
+      ${brand?.logo ? `<div class="avatar logo"><img src="${brand.logo}" alt="${esc(brand.label)}"></div>` : brand ? `<div class="avatar brandcat" style="--c:${brand.color}">${cat.icon}</div>` : `<div class="avatar" style="--c:${cat.color}">${cat.icon}</div>`}
       <div>
         <h2>${esc(shopTitle(s))}</h2>
         <div class="sub">${esc(sub)}</div>
