@@ -115,8 +115,9 @@ const welcomeKeyboard = {
   ],
 };
 
+const WRITE_ADDRESS = '✍️ Manzilni yozaman';
 const locationKeyboard = {
-  keyboard: [[{ text: "📍 Yaqin do'konlarni ko'rsat", request_location: true }]],
+  keyboard: [[{ text: "📍 Yaqin do'konlarni ko'rsat", request_location: true }], [{ text: WRITE_ADDRESS }]],
   resize_keyboard: true,
   is_persistent: false,
 };
@@ -481,6 +482,14 @@ async function handlePrivate(m: any) {
   if (m.reply_to_message && await handleOwnerReply(m)) return;
   if (m.location) return await sendNearby(chat, m.location.latitude, m.location.longitude);
   if (/^\/panel\b/.test(text)) return await handlePanelCommand(chat, m.from.id);
+  if (text === WRITE_ADDRESS || /^\/manzil\b/.test(text)) {
+    await tg('sendMessage', {
+      chat_id: chat,
+      text: "✍️ Manzilni yozing — o'sha joy atrofidagi do'konlarni ko'rsataman.\n\nMasalan: Chilonzor 9 kvartal, Yunusobod 4, Chorsu bozori, Olmazor metro",
+      reply_markup: { force_reply: true, input_field_placeholder: 'Masalan: Chilonzor 9 kvartal' },
+    });
+    return;
+  }
   if (/^\/id\b/.test(text)) {
     await tg('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: `Sizning Telegram ID: <code>${m.from.id}</code>` });
     return;
@@ -508,7 +517,7 @@ async function handlePrivate(m: any) {
   if (/^\/yaqin\b/.test(text)) {
     await tg('sendMessage', {
       chat_id: chat, reply_markup: locationKeyboard,
-      text: "Pastdagi tugma orqali joylashuvingizni yuboring 👇\n\nYoki manzilni yozing, masalan: <i>Chilonzor 9 kvartal</i>, <i>Yunusobod 4</i>, <i>Amir Temur xiyoboni</i>",
+      text: "Pastdagi tugma orqali joylashuvingizni yuboring 👇\n\nJoylashuv (GPS) o'chiq bo'lsa, <b>✍️ Manzilni yozaman</b> tugmasini bosing yoki manzilni shu yerga yozing, masalan: <i>Chilonzor 9 kvartal</i>, <i>Yunusobod 4</i>.",
       parse_mode: 'HTML',
     });
     return;
@@ -704,7 +713,7 @@ Deno.serve(async (req) => {
       allowed_updates: r.allowed_updates ?? null,
       last_error: r.last_error_message ?? null,
       last_error_at: r.last_error_date ? new Date(r.last_error_date * 1000).toISOString() : null,
-      expected_url: FN_URL, service_key: !!SERVICE_KEY, version: 5, admin: !!ADMIN_CHAT_ID,
+      expected_url: FN_URL, service_key: !!SERVICE_KEY, version: 6, admin: !!ADMIN_CHAT_ID,
     });
   }
 

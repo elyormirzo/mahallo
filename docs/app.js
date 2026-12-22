@@ -310,7 +310,12 @@ const geolocate = new maplibregl.GeolocateControl({
 });
 map.addControl(geolocate, 'bottom-right');
 $('#btnLocate').addEventListener('click', () => geolocate.trigger());
-geolocate.on('error', () => toast("Joylashuvni aniqlab bo'lmadi. Xaritani qo'lda suring."));
+geolocate.on('error', () => {
+  // Joylashuv o'chiq yoki ruxsat berilmagan: manzil qidiruvini ochamiz
+  toast("Joylashuv o'chiq. Manzilni yozing yoki xaritani suring 👆", 4000);
+  toggleSearch(true);
+  searchInput.placeholder = 'Joylashuv o\'chiq — manzilni yozing: Chilonzor 9, Yunusobod 4…';
+});
 
 map.on('load', () => {
   // Uslubdagi POI belgilarini yashiramiz - bizning pinlar ko'rinsin
