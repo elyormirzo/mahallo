@@ -77,6 +77,7 @@ const shopTitle = (s) => realName(s) || shopKind(s);
 
 // Foydalanuvchi belgisi (3 soat) ish vaqtidan ustun
 function statusOf(s) {
+  if (s.owner_status !== null && s.owner_status !== undefined) return { open: s.owner_status, by: 'owner' };
   if (s.reported_open !== null && s.reported_open !== undefined) return { open: s.reported_open, by: 'report' };
   const o = isOpenNow(s.opening_hours);
   return { open: o, by: o === null ? null : 'hours' };
@@ -477,7 +478,8 @@ function openSheet(s) {
   const todayIdx = (new Date(Date.now() + 5 * 3600e3).getUTCDay() + 6) % 7;
   const cls = st.open === true ? 'open' : st.open === false ? 'closed' : 'unknown';
   const label = st.open === true ? 'Hozir ochiq' : st.open === false ? 'Hozir yopiq' : "Holati noma'lum";
-  const note = st.by === 'report' ? `Foydalanuvchi belgiladi · ${minutesAgo(s.reported_at)}`
+  const note = st.by === 'owner' ? `Do'kondor belgiladi · ${minutesAgo(s.owner_status_at)}`
+    : st.by === 'report' ? `Foydalanuvchi belgiladi · ${minutesAgo(s.reported_at)}`
     : st.by === 'hours' ? "Ish vaqti jadvali bo'yicha"
     : "Bilsangiz, pastda belgilab qo'ying";
   const dest = `${s.lat},${s.lng}`;
@@ -492,10 +494,12 @@ function openSheet(s) {
       <div>
         <h2>${esc(shopTitle(s))}</h2>
         <div class="sub">${esc(sub)}</div>
+        ${s.owner_verified ? `<div class="verified">✔ Do'kondor tasdiqlagan</div>` : ''}
       </div>
     </div>
     <span class="badge ${cls}"><span class="dot"></span>${label}</span>
     <div class="note">${esc(note)}${s.last_confirmed_at ? ` · <span class="ok">✓ Tasdiqlangan ${esc(daysAgo(s.last_confirmed_at))}</span>` : ''}</div>
+    ${s.owner_note ? `<div class="ownernote"><small>📢 Do'kondordan</small>${esc(s.owner_note)}</div>` : ''}
     <div class="cards">
       <div class="card"><div class="i">🕒</div><div class="t">
         <small>Ish vaqti</small>
@@ -522,6 +526,7 @@ function openSheet(s) {
     <div class="links">
       <button class="btn share" id="shareShop">📤 Do'stlarga ulashish</button>
     </div>
+    ${s.owner_verified ? '' : `<div class="links"><button class="btn soft claim" id="claimShop">🏪 Bu sizning do'koningizmi? Boshqaring</button></div>`}
     ${s.osm_shop ? `<div class="osm">Ma'lumot manbasi: OpenStreetMap</div>` : ''}
   `;
   $('#sheet').hidden = false;
@@ -761,6 +766,11 @@ function closeSheet() {
 
 $('#sheet').addEventListener('click', async (e) => {
   if (e.target.closest('#sheetClose')) return closeSheet();
+  if (e.target.closest('#claimShop')) {
+    const link = `https://t.me/${BOT}?start=claim_${state.selectedId}`;
+    if (inTelegram) { tg.openTelegramLink(link); tg.close?.(); } else window.open(link, '_blank');
+    return;
+  }
   if (e.target.closest('#shareShop')) {
     const s = state.shops.find((x) => x.id === state.selectedId);
     if (s) shareShop(s);
