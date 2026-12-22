@@ -1,5 +1,6 @@
 # Mahallo: Supabase'ni "uyg'oq" saqlash va haftalik zaxira nusxa
 # - Har kuni: bazaga kichik so'rov (bepul loyiha 7 kun faolsiz tursa pauzaga tushadi)
+# - Har kuni: mahalla guruhlariga hisobot (har guruhga haftada bir marta)
 # - Har dushanba: do'konlar ro'yxatini (ochiq ustunlar) JSON qilib, 90 kunlik artefakt sifatida saqlash
 name: keepalive-backup
 
@@ -27,6 +28,12 @@ jobs:
             -d '{"p_lat":41.3111,"p_lng":69.2797,"p_radius_m":500,"p_limit":5}')
           echo "HTTP $code"; head -c 300 /tmp/r.json; echo
           test "$code" = 200
+
+      - name: Mahalla guruhlariga haftalik hisobot
+        # Funksiya har bir guruhga ko'pi bilan 6 kunda bir marta yuboradi
+        continue-on-error: true
+        run: |
+          curl -s --max-time 120 "$SUPABASE_URL/functions/v1/telegram-bot?digest=1"; echo
 
       - name: Zaxira nusxa (dushanba yoki qo'lda ishga tushirilganda)
         run: |

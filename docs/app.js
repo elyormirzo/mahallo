@@ -241,7 +241,9 @@ map.on('load', () => {
   });
 
   load();
-  if ('geolocation' in navigator) geolocate.trigger();
+  openFromLink().then((handled) => {
+    if (!handled && 'geolocation' in navigator) geolocate.trigger();
+  });
 });
 
 map.on('moveend', () => {
@@ -367,11 +369,57 @@ function openSheet(s) {
       <a class="btn soft" target="_blank" rel="noopener" href="https://yandex.uz/maps/?rtext=~${dest}&rtt=pd">🧭 Yandex</a>
       <a class="btn soft" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${dest}">🗺 Google</a>
     </div>
+    <div class="links">
+      <button class="btn share" id="shareShop">📤 Do'stlarga ulashish</button>
+    </div>
     ${s.osm_shop ? `<div class="osm">Ma'lumot manbasi: OpenStreetMap</div>` : ''}
   `;
   $('#sheet').hidden = false;
   $('#sheet').scrollTop = 0;
   if (inTelegram) tg.BackButton.show();
+}
+
+// ---------- Ulashish va havola orqali ochish ----------
+const BOT = 'mahallouz_bot';
+
+async function shareShop(s) {
+  const link = `https://t.me/${BOT}?start=shop_${s.id}`;
+  const text = `🏪 ${shopTitle(s)} — Mahallo'da ko'ring: ish vaqti, hozir ochiqmi, yo'l`;
+  if (inTelegram) {
+    tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`);
+    return;
+  }
+  if (navigator.share) {
+    try { await navigator.share({ title: shopTitle(s), text, url: link }); return; } catch (e) { if (e?.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(`${text}\n${link}`); toast('Havola nusxalandi 📋'); }
+  catch { prompt('Havolani nusxalang:', link); }
+}
+
+// ?shop=123  yoki  ?lat=..&lng=..  (Telegram'da start_param: s123)
+async function openFromLink() {
+  const q = new URLSearchParams(location.search);
+  const sp = tg?.initDataUnsafe?.start_param || '';
+  const shopId = +(q.get('shop') || (/^s(\d+)$/.exec(sp)?.[1]) || 0);
+  if (shopId) {
+    try {
+      const rows = await rpc('get_shop', { p_id: shopId });
+      const s = rows?.[0];
+      if (s) {
+        map.jumpTo({ center: [s.lng, s.lat], zoom: 17 });
+        if (!state.shops.some((x) => x.id === s.id)) state.shops.push(s);
+        openSheet(s);
+        return true;
+      }
+      toast("Bu do'kon topilmadi");
+    } catch { /* oddiy rejimda davom etamiz */ }
+  }
+  const lat = parseFloat(q.get('lat')), lng = parseFloat(q.get('lng'));
+  if (lat > 40 && lat < 42 && lng > 68 && lng < 71) {
+    map.jumpTo({ center: [lng, lat], zoom: 15.5 });
+    return true;
+  }
+  return false;
 }
 
 // ---------- Bir bosishli savollar ----------
@@ -481,6 +529,11 @@ function closeSheet() {
 
 $('#sheet').addEventListener('click', async (e) => {
   if (e.target.closest('#sheetClose')) return closeSheet();
+  if (e.target.closest('#shareShop')) {
+    const s = state.shops.find((x) => x.id === state.selectedId);
+    if (s) shareShop(s);
+    return;
+  }
 
   // Bir bosishli savollar
   const q = e.target.closest('[data-q]');

@@ -318,3 +318,8 @@ dialog h2 { margin: -10px 0 0; font-size: 21px; font-weight: 800; }
 .quests { grid-template-columns: minmax(0, 1fr); }
 .quest, .quests .row > *, .time { min-width: 0; }
 .qother[hidden] { display: none; }
+.links + .links { margin-top: 10px; }
+.btn.share {
+  flex: 1; background: color-mix(in srgb, #2aabee 14%, var(--bg)); color: #1c8fd0;
+  border: 1px solid color-mix(in srgb, #2aabee 30%, transparent);
+}
