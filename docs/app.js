@@ -391,6 +391,33 @@ function toggleSearch(open = searchForm.hidden) {
 $('#btnSearch').addEventListener('click', () => toggleSearch());
 
 let lastSearchAt = 0;
+const PLACE_KIND = { mahalla: ['🏘', 'Mahalla / kvartal'], metro: ['🚇', 'Metro bekati'], kocha: ['🛣', "Ko'cha"], joy: ['📍', 'Joy'] };
+
+// Avval o'zimizning manzil bazasi, kam natija bo'lsa OpenStreetMap Nominatim
+async function findPlaces(q) {
+  let out = [];
+  try {
+    const own = await rpc('search_places', { p_q: q, p_limit: 6 });
+    out = (own || []).map((p) => ({
+      lat: p.lat, lng: p.lng, title: p.name,
+      icon: (PLACE_KIND[p.kind] || PLACE_KIND.joy)[0], sub: (PLACE_KIND[p.kind] || PLACE_KIND.joy)[1] + ', Toshkent',
+    }));
+  } catch { /* baza hali tayyor bo'lmasa */ }
+  if (out.length >= 3) return out;
+  const u = new URL('https://nominatim.openstreetmap.org/search');
+  Object.entries({ q, format: 'jsonv2', limit: '6', countrycodes: 'uz', viewbox: '69.05,41.45,69.50,41.15', bounded: '1', 'accept-language': 'uz' })
+    .forEach(([k, v]) => u.searchParams.set(k, v));
+  try {
+    const r = await fetch(u);
+    const rows = r.ok ? await r.json() : [];
+    for (const x of rows) {
+      const parts = String(x.display_name).split(',').map((t) => t.trim());
+      if (out.some((o) => o.title === parts[0])) continue;
+      out.push({ lat: +x.lat, lng: +x.lon, title: parts[0], icon: '📍', sub: parts.slice(1, 3).join(', ') });
+    }
+  } catch { /* tarmoq xatosi */ }
+  return out.slice(0, 8);
+}
 searchForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const q = searchInput.value.trim();
@@ -398,17 +425,12 @@ searchForm.addEventListener('submit', async (e) => {
   if (Date.now() - lastSearchAt < 1100) return; // Nominatim qoidasi: soniyasiga 1 ta so'rov
   lastSearchAt = Date.now();
   searchInput.blur();
-  const u = new URL('https://nominatim.openstreetmap.org/search');
-  Object.entries({ q, format: 'jsonv2', limit: '6', countrycodes: 'uz', viewbox: '69.05,41.45,69.50,41.15', bounded: '1', 'accept-language': 'uz' })
-    .forEach(([k, v]) => u.searchParams.set(k, v));
   $('#spin').hidden = false;
   try {
-    const r = await fetch(u);
-    const rows = r.ok ? await r.json() : [];
-    searchResults.innerHTML = rows.length ? rows.map((x, i) => {
-      const parts = String(x.display_name).split(',').map((t) => t.trim());
-      return `<li><button data-i="${i}">📍<span>${esc(parts[0])}<small>${esc(parts.slice(1, 3).join(', '))}</small></span></button></li>`;
-    }).join('') : `<li class="empty">Hech narsa topilmadi. Aniqroq yozib ko'ring: "Chilonzor 9 kvartal", "Yunusobod 4".</li>`;
+    const rows = await findPlaces(q);
+    searchResults.innerHTML = rows.length ? rows.map((x, i) =>
+      `<li><button data-i="${i}">${x.icon}<span>${esc(x.title)}<small>${esc(x.sub)}</small></span></button></li>`
+    ).join('') : `<li class="empty">Hech narsa topilmadi. Aniqroq yozib ko'ring: "Chilonzor 9 kvartal", "Yunusobod 4".</li>`;
     searchResults._rows = rows;
     searchResults.hidden = false;
   } catch {
@@ -422,7 +444,7 @@ searchResults.addEventListener('click', (e) => {
   if (!b) return;
   const x = searchResults._rows[+b.dataset.i];
   closeSheet();
-  map.flyTo({ center: [+x.lon, +x.lat], zoom: 16, duration: 900 });
+  map.flyTo({ center: [x.lng, x.lat], zoom: 16, duration: 900 });
   toggleSearch(false);
 });
 

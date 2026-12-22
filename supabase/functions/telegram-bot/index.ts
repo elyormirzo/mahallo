@@ -157,7 +157,15 @@ async function sendShopCard(chat: number, id: number) {
 }
 
 // Manzilni koordinataga aylantirish (OpenStreetMap Nominatim; faqat Toshkent hududi)
+// Manzil: avval o'zimizning bazadan (mahalla, kvartal, metro, ko'cha), topilmasa Nominatim
+const KIND_UZ: Record<string, string> = { mahalla: '', metro: ' (metro)', kocha: " (ko'cha)", joy: '' };
 async function geocode(q: string): Promise<{ lat: number; lng: number; name: string } | null> {
+  const own = await rpc<{ name: string; kind: string; lat: number; lng: number }[]>('search_places', { p_q: q, p_limit: 1 });
+  if (own?.[0]) return { lat: own[0].lat, lng: own[0].lng, name: own[0].name + (KIND_UZ[own[0].kind] ?? '') };
+  return await nominatim(q);
+}
+
+async function nominatim(q: string): Promise<{ lat: number; lng: number; name: string } | null> {
   const u = new URL('https://nominatim.openstreetmap.org/search');
   u.searchParams.set('q', q);
   u.searchParams.set('format', 'jsonv2');
@@ -167,7 +175,7 @@ async function geocode(q: string): Promise<{ lat: number; lng: number; name: str
   u.searchParams.set('bounded', '1');
   u.searchParams.set('accept-language', 'uz');
   try {
-    const r = await fetch(u, { headers: { 'User-Agent': `Mahallo/1.0 (${SITE})`, Referer: SITE } });
+    const r = await fetch(u, { headers: { 'User-Agent': `Mahallo/1.0 (${SITE})` } });
     if (!r.ok) return null;
     const j = await r.json();
     if (!j?.[0]) return null;
@@ -424,7 +432,7 @@ Deno.serve(async (req) => {
       allowed_updates: r.allowed_updates ?? null,
       last_error: r.last_error_message ?? null,
       last_error_at: r.last_error_date ? new Date(r.last_error_date * 1000).toISOString() : null,
-      expected_url: FN_URL, service_key: !!SERVICE_KEY, version: 3,
+      expected_url: FN_URL, service_key: !!SERVICE_KEY, version: 4,
     });
   }
 
