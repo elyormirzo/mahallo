@@ -360,3 +360,8 @@ body.searching .chips { display: none; }
 
 .iconbtn[hidden] { display: none; }
 .bar .iconbtn + .iconbtn { margin-left: -4px; }
+
+.avatar.brand {
+  background: var(--b); border-color: transparent; color: #fff;
+  font-weight: 800; font-size: 20px; letter-spacing: -.5px;
+}

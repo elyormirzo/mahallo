@@ -148,6 +148,61 @@ $('#btnOpen').addEventListener('click', () => {
 
 // ---------- Pin rasmlari (kanvasda chiziladi) ----------
 // st: 1 ochiq, 0 yopiq, 2 noma'lum
+// ---------- Tarmoq do'konlari belgilari ----------
+// Asl logotiplar emas: brend rangidagi oddiy harfli belgi (mualliflik huquqi buzilmaydi)
+const BRANDS = [
+  ['korzinka', /korzinka|корзинка/i, 'Korzinka', 'K', '#e30613'],
+  ['makro', /\bmakro\b|\bмакро\b/i, 'Makro', 'M', '#d4002a'],
+  ['havas', /\bhavas\b|\bхавас\b/i, 'Havas', 'H', '#00953a'],
+  ['baraka', /\bbaraka\b|\bбарака\b/i, 'Baraka market', 'B', '#f28c00'],
+  ['safia', /\bsafia\b|\bсафия\b/i, 'Safia', 'S', '#7a1f3d'],
+  ['oxymed', /oxy ?med/i, 'Oxy Med', 'O+', '#0094d9'],
+  ['03', /(^|\s|\+)03\b|сеть аптек \+?03/i, 'Apteka 03', '03', '#d71920'],
+  ['grandpharm', /grand ?pharm/i, 'Grand Pharm', 'GP', '#1b8a5a'],
+  ['arzonapteka', /arzon ?apteka/i, 'Arzon Apteka', 'A', '#00a651'],
+  ['ozon', /\bozon\b|\bозон\b/i, 'Ozon', 'Oz', '#005bff'],
+  ['uzum', /\buzum\b|\bузум\b/i, 'Uzum', 'U', '#7000ff'],
+  ['boxberry', /boxberry/i, 'Boxberry', 'Bx', '#e6007e'],
+  ['mcosmetic', /m ?cosmetic/i, 'M Cosmetic', 'MC', '#e5007d'],
+  ['texnomart', /texnomart|техномарт/i, 'Texnomart', 'T', '#f5a800'],
+  ['mediapark', /media ?park|медиапарк/i, 'Mediapark', 'MP', '#ff5a00'],
+  ['idea', /^idea\b/i, 'Idea', 'i', '#0071bc'],
+  ['999', /^999\b/i, '999', '999', '#c4161c'],
+  ['legion', /\blegion\b/i, 'Legion', 'L', '#2b2b2b'],
+  ['olma', /^olma\b/i, 'Olma', 'O', '#3aaa35'],
+].map(([key, re, label, text, color]) => ({ key, re, label, text, color }));
+const BRAND = Object.fromEntries(BRANDS.map((b) => [b.key, b]));
+const brandOf = (s) => (s.name ? BRANDS.find((b) => b.re.test(s.name)) : null) || null;
+
+function makeBrandPin(color, text, st) {
+  const pr = 2, w = 44, h = 52;
+  const c = document.createElement('canvas');
+  c.width = w * pr; c.height = h * pr;
+  const x = c.getContext('2d');
+  x.scale(pr, pr);
+  const cx = w / 2, cy = 20, r = 17;
+  x.fillStyle = 'rgba(0,0,0,.18)';
+  x.beginPath(); x.ellipse(cx, h - 3, 6, 2.5, 0, 0, Math.PI * 2); x.fill();
+  x.beginPath();
+  x.arc(cx, cy, r, Math.PI * 0.78, Math.PI * 2.22);
+  x.lineTo(cx, h - 5);
+  x.closePath();
+  x.globalAlpha = st === 0 ? 0.45 : 1;
+  x.fillStyle = color; x.strokeStyle = '#fff'; x.lineWidth = 2.5;
+  x.fill(); x.stroke();
+  x.fillStyle = '#fff';
+  x.font = `800 ${text.length >= 3 ? 10 : text.length === 2 ? 12.5 : 16}px Inter, system-ui, sans-serif`;
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(text, cx, cy + 1);
+  x.globalAlpha = 1;
+  if (st !== 2) {
+    x.beginPath(); x.arc(cx + 13, cy - 13, 5.5, 0, Math.PI * 2);
+    x.fillStyle = st === 1 ? '#16a34a' : '#e5484d'; x.fill();
+    x.strokeStyle = '#fff'; x.lineWidth = 2; x.stroke();
+  }
+  return { width: c.width, height: c.height, data: x.getImageData(0, 0, c.width, c.height).data };
+}
+
 function makePin(color, emoji, st) {
   const pr = 2, w = 44, h = 52;
   const c = document.createElement('canvas');
@@ -215,6 +270,9 @@ map.on('load', () => {
   for (const [id, icon, , color] of CATS) {
     for (const st of [0, 1, 2]) map.addImage(`pin-${id}-${st}`, makePin(color, icon, st), { pixelRatio: 2 });
   }
+  for (const b of BRANDS) {
+    for (const st of [0, 1, 2]) map.addImage(`brand-${b.key}-${st}`, makeBrandPin(b.color, b.text, st), { pixelRatio: 2 });
+  }
 
   map.addSource('shops', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   const colorExpr = ['match', ['get', 'category'], ...CATS.flatMap(([id, , , c]) => [id, c]), '#6b7280'];
@@ -233,7 +291,7 @@ map.on('load', () => {
   map.addLayer({
     id: 'shops-pin', type: 'symbol', source: 'shops', minzoom: 14.5,
     layout: {
-      'icon-image': ['concat', 'pin-', ['get', 'category'], '-', ['to-string', ['get', 'st']]],
+      'icon-image': ['get', 'icon'],
       'icon-anchor': 'bottom',
       'icon-size': ['interpolate', ['linear'], ['zoom'], 14.5, 0.75, 17, 1],
       'icon-allow-overlap': true,
@@ -318,10 +376,14 @@ function draw() {
     if (st.open === true) open++;
     if (state.openOnly && st.open !== true) continue;
     const code = st.open === true ? 1 : st.open === false ? 0 : 2;
+    const b = brandOf(s);
     feats.push({
       type: 'Feature',
       geometry: { type: 'Point', coordinates: [s.lng, s.lat] },
-      properties: { id: s.id, category: s.category, title: s.name || '', st: code, sort: code === 1 ? 2 : code === 2 ? 1 : 0 },
+      properties: {
+        id: s.id, category: s.category, title: s.name || '', st: code, sort: (code === 1 ? 4 : code === 2 ? 2 : 0) + (b ? 1 : 0),
+        icon: b ? `brand-${b.key}-${code}` : `pin-${s.category}-${code}`,
+      },
     });
   }
   src.setData({ type: 'FeatureCollection', features: feats });
@@ -352,13 +414,14 @@ function openSheet(s) {
     : st.by === 'hours' ? "Ish vaqti jadvali bo'yicha"
     : "Bilsangiz, pastda belgilab qo'ying";
   const dest = `${s.lat},${s.lng}`;
-  const sub = [s.name ? shopKind(s) : cat.label, s.distance_m != null && `${distText(s.distance_m)} uzoqlikda`].filter(Boolean).join(' · ');
+  const brand = brandOf(s);
+  const sub = [brand ? `${brand.label} tarmog'i` : s.name ? shopKind(s) : cat.label, s.distance_m != null && `${distText(s.distance_m)} uzoqlikda`].filter(Boolean).join(' · ');
 
   $('#sheet').innerHTML = `
     <div class="grip"></div>
     <button class="close" id="sheetClose" aria-label="Yopish">✕</button>
     <div class="head">
-      <div class="avatar" style="--c:${cat.color}">${cat.icon}</div>
+      ${brand ? `<div class="avatar brand" style="--b:${brand.color}">${esc(brand.text)}</div>` : `<div class="avatar" style="--c:${cat.color}">${cat.icon}</div>`}
       <div>
         <h2>${esc(shopTitle(s))}</h2>
         <div class="sub">${esc(sub)}</div>
