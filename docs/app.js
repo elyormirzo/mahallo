@@ -379,6 +379,53 @@ function openSheet(s) {
   if (inTelegram) tg.BackButton.show();
 }
 
+// ---------- Manzil qidirish (OpenStreetMap Nominatim, faqat Toshkent) ----------
+const searchForm = $('#searchForm'), searchInput = $('#searchInput'), searchResults = $('#searchResults');
+function toggleSearch(open = searchForm.hidden) {
+  searchForm.hidden = !open;
+  if (!open) searchResults.hidden = true;
+  $('#btnSearch').setAttribute('aria-expanded', open);
+  document.body.classList.toggle('searching', open);
+  if (open) setTimeout(() => searchInput.focus(), 50);
+}
+$('#btnSearch').addEventListener('click', () => toggleSearch());
+
+let lastSearchAt = 0;
+searchForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const q = searchInput.value.trim();
+  if (q.length < 3) return toast('Kamida 3 ta harf yozing');
+  if (Date.now() - lastSearchAt < 1100) return; // Nominatim qoidasi: soniyasiga 1 ta so'rov
+  lastSearchAt = Date.now();
+  searchInput.blur();
+  const u = new URL('https://nominatim.openstreetmap.org/search');
+  Object.entries({ q, format: 'jsonv2', limit: '6', countrycodes: 'uz', viewbox: '69.05,41.45,69.50,41.15', bounded: '1', 'accept-language': 'uz' })
+    .forEach(([k, v]) => u.searchParams.set(k, v));
+  $('#spin').hidden = false;
+  try {
+    const r = await fetch(u);
+    const rows = r.ok ? await r.json() : [];
+    searchResults.innerHTML = rows.length ? rows.map((x, i) => {
+      const parts = String(x.display_name).split(',').map((t) => t.trim());
+      return `<li><button data-i="${i}">📍<span>${esc(parts[0])}<small>${esc(parts.slice(1, 3).join(', '))}</small></span></button></li>`;
+    }).join('') : `<li class="empty">Hech narsa topilmadi. Aniqroq yozib ko'ring: "Chilonzor 9 kvartal", "Yunusobod 4".</li>`;
+    searchResults._rows = rows;
+    searchResults.hidden = false;
+  } catch {
+    toast("Qidiruv ishlamadi. Internetni tekshiring.");
+  } finally {
+    $('#spin').hidden = true;
+  }
+});
+searchResults.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-i]');
+  if (!b) return;
+  const x = searchResults._rows[+b.dataset.i];
+  closeSheet();
+  map.flyTo({ center: [+x.lon, +x.lat], zoom: 16, duration: 900 });
+  toggleSearch(false);
+});
+
 // ---------- Ulashish va havola orqali ochish ----------
 const BOT = 'mahallouz_bot';
 

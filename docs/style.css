@@ -323,3 +323,28 @@ dialog h2 { margin: -10px 0 0; font-size: 21px; font-weight: 800; }
   flex: 1; background: color-mix(in srgb, #2aabee 14%, var(--bg)); color: #1c8fd0;
   border: 1px solid color-mix(in srgb, #2aabee 30%, transparent);
 }
+
+/* ---------- Manzil qidirish ---------- */
+.iconbtn {
+  flex: none; width: 40px; height: 40px; border-radius: 12px; border: 0;
+  background: var(--soft); color: var(--fg); display: grid; place-items: center;
+}
+.iconbtn[aria-expanded="true"] { background: var(--accent); color: var(--accent-fg); }
+.search {
+  margin: 8px 12px 0; padding: 6px; border-radius: 16px; display: flex; gap: 6px; box-shadow: var(--shadow-sm);
+}
+.search[hidden], .results[hidden] { display: none; }
+.search input {
+  flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 10px 12px; border: 0; border-radius: 12px;
+  background: var(--soft); color: var(--fg); outline: none;
+}
+.search .btn { padding: 10px 14px; font-size: 14px; }
+.results { list-style: none; margin: 6px 12px 0; padding: 4px; border-radius: 16px; box-shadow: var(--shadow-sm); max-height: 50vh; overflow-y: auto; }
+.results li button {
+  width: 100%; text-align: left; border: 0; background: none; padding: 10px 12px; border-radius: 12px;
+  display: flex; gap: 10px; align-items: flex-start; font-size: 14px;
+}
+.results li button:active { background: var(--soft); }
+.results small { display: block; color: var(--muted); font-size: 12px; }
+.results .empty { padding: 12px; color: var(--muted); font-size: 14px; }
+body.searching .chips { display: none; }

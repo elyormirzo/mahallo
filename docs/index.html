@@ -27,7 +27,16 @@
         <div class="tag" id="count">Yaqin atrofdagi do'konlar</div>
       </div>
       <div class="spin" id="spin" hidden></div>
+      <button class="iconbtn" id="btnSearch" aria-label="Manzil qidirish" title="Manzil qidirish">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M10 3a7 7 0 0 1 5.6 11.2l4.6 4.6-1.4 1.4-4.6-4.6A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>
+      </button>
     </div>
+    <form class="search glass" id="searchForm" hidden>
+      <input id="searchInput" type="search" enterkeyhint="search" autocomplete="off"
+             placeholder="Manzil: Chilonzor 9, Yunusobod 4, Olmazor metro…">
+      <button class="btn primary" type="submit">Qidirish</button>
+    </form>
+    <ul class="results glass" id="searchResults" hidden></ul>
     <div class="chips" id="chips" role="toolbar" aria-label="Do'kon turlari"></div>
   </header>
 

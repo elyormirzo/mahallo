@@ -120,7 +120,7 @@ const HELP =
   `3. Yuqoridagi tugmalar bilan turini tanlang: 🛒 oziq-ovqat, 💊 dorixona va h.k.\n` +
   `4. "Ochiqlar" tugmasi — faqat hozir ochiq do'konlar.\n` +
   `5. Do'konni bosing — ish vaqti, telefon, yo'l ko'rsatish, ulashish.\n\n` +
-  `📍 Shu chatga joylashuvingizni yuborsangiz, eng yaqin do'konlarni yozib beraman.\n` +
+  `📍 Shu chatga joylashuvingizni yuboring yoki manzilni yozing (masalan: Yunusobod 4) — eng yaqin do'konlarni yozib beraman.\n` +
   `🏘 Meni mahalla guruhiga qo'shsangiz, har dushanba mahallangiz bo'yicha qisqa hisobot yuboraman.\n\n` +
   `Buyruqlar: /xarita · /yaqin · /yordam`;
 
@@ -156,36 +156,58 @@ async function sendShopCard(chat: number, id: number) {
   });
 }
 
+// Manzilni koordinataga aylantirish (OpenStreetMap Nominatim; faqat Toshkent hududi)
+async function geocode(q: string): Promise<{ lat: number; lng: number; name: string } | null> {
+  const u = new URL('https://nominatim.openstreetmap.org/search');
+  u.searchParams.set('q', q);
+  u.searchParams.set('format', 'jsonv2');
+  u.searchParams.set('limit', '1');
+  u.searchParams.set('countrycodes', 'uz');
+  u.searchParams.set('viewbox', '69.05,41.45,69.50,41.15');
+  u.searchParams.set('bounded', '1');
+  u.searchParams.set('accept-language', 'uz');
+  try {
+    const r = await fetch(u, { headers: { 'User-Agent': `Mahallo/1.0 (${SITE})`, Referer: SITE } });
+    if (!r.ok) return null;
+    const j = await r.json();
+    if (!j?.[0]) return null;
+    const name = String(j[0].display_name ?? q).split(',').slice(0, 2).join(',').trim();
+    return { lat: +j[0].lat, lng: +j[0].lon, name };
+  } catch {
+    return null;
+  }
+}
+
+async function sendNearby(chat: number, lat: number, lng: number, label?: string) {
+  const rows = await rpc<Shop[]>('nearby_shops', { p_lat: lat, p_lng: lng, p_radius_m: 1500, p_limit: 40 }) ?? [];
+  const here = `${SITE}?lat=${lat.toFixed(5)}&lng=${lng.toFixed(5)}`;
+  const where = label ? `📍 <b>${esc(label)}</b> atrofida` : '📍 Atrofingizda';
+  if (!rows.length) {
+    await tg('sendMessage', {
+      chat_id: chat, parse_mode: 'HTML',
+      text: `${where} 1.5 km ichida do'kon topilmadi 😕\nXaritada boshqa joylarni ko'rishingiz mumkin.`,
+      reply_markup: { inline_keyboard: [[mapButton('🗺 Xaritani ochish', here)]] },
+    });
+    return;
+  }
+  const named = rows.filter((r) => r.name).slice(0, 5);
+  const list = (named.length >= 3 ? named : rows.slice(0, 5)).map((r, i) => {
+    const st = r.reported_open === true ? ' 🟢' : r.reported_open === false ? ' 🔴' : '';
+    return `${i + 1}. ${CAT_ICON[r.category] ?? '🏪'} <b>${esc(shopTitle(r))}</b> — ${distText(r.distance_m)}${st}`;
+  }).join('\n');
+  await tg('sendMessage', {
+    chat_id: chat, parse_mode: 'HTML',
+    text: `${where} <b>eng yaqin do'konlar</b> (${rows.length}${rows.length >= 40 ? '+' : ''} ta):\n\n${list}\n\nHammasini xaritada ko'ring 👇`,
+    reply_markup: { inline_keyboard: [[mapButton("🗺 Xaritada ko'rish", here)]] },
+  });
+}
+
 async function handlePrivate(m: any) {
   const chat = m.chat.id;
   const text: string = (m.text ?? '').trim();
   const first = m.from?.first_name ?? '';
 
-  if (m.location) {
-    const rows = await rpc<Shop[]>('nearby_shops', {
-      p_lat: m.location.latitude, p_lng: m.location.longitude, p_radius_m: 1500, p_limit: 40,
-    }) ?? [];
-    const here = `${SITE}?lat=${m.location.latitude.toFixed(5)}&lng=${m.location.longitude.toFixed(5)}`;
-    if (!rows.length) {
-      await tg('sendMessage', {
-        chat_id: chat, parse_mode: 'HTML',
-        text: "Atrofingizda 1.5 km ichida do'kon topilmadi 😕\nXaritada boshqa joylarni ko'rishingiz mumkin.",
-        reply_markup: { inline_keyboard: [[mapButton('🗺 Xaritani ochish', here)]] },
-      });
-      return;
-    }
-    const named = rows.filter((r) => r.name).slice(0, 5);
-    const list = (named.length >= 3 ? named : rows.slice(0, 5)).map((r, i) => {
-      const st = r.reported_open === true ? ' 🟢' : r.reported_open === false ? ' 🔴' : '';
-      return `${i + 1}. ${CAT_ICON[r.category] ?? '🏪'} <b>${esc(shopTitle(r))}</b> — ${distText(r.distance_m)}${st}`;
-    }).join('\n');
-    await tg('sendMessage', {
-      chat_id: chat, parse_mode: 'HTML',
-      text: `📍 <b>Eng yaqin do'konlar</b> (atrofingizda ${rows.length}${rows.length >= 40 ? '+' : ''} ta):\n\n${list}\n\nHammasini xaritada ko'ring 👇`,
-      reply_markup: { inline_keyboard: [[mapButton("🗺 Xaritada ko'rish", here)]] },
-    });
-    return;
-  }
+  if (m.location) return await sendNearby(chat, m.location.latitude, m.location.longitude);
 
   const start = /^\/start(?:\s+(\S+))?/.exec(text);
   if (start) {
@@ -195,7 +217,7 @@ async function handlePrivate(m: any) {
     await tg('sendMessage', { chat_id: chat, parse_mode: 'HTML', text: WELCOME(first), reply_markup: welcomeKeyboard });
     await tg('sendMessage', {
       chat_id: chat,
-      text: "Yoki joylashuvingizni yuboring — eng yaqin do'konlarni shu yerda yozib beraman 👇",
+      text: "Yoki joylashuvingizni yuboring yoki manzilni yozing (masalan: Chilonzor 9 kvartal) — eng yaqin do'konlarni shu yerda yozib beraman 👇",
       reply_markup: locationKeyboard,
     });
     return;
@@ -206,11 +228,26 @@ async function handlePrivate(m: any) {
   }
   if (/^\/yaqin\b/.test(text)) {
     await tg('sendMessage', {
-      chat_id: chat, text: "Pastdagi tugma orqali joylashuvingizni yuboring 👇", reply_markup: locationKeyboard,
+      chat_id: chat, reply_markup: locationKeyboard,
+      text: "Pastdagi tugma orqali joylashuvingizni yuboring 👇\n\nYoki manzilni yozing, masalan: <i>Chilonzor 9 kvartal</i>, <i>Yunusobod 4</i>, <i>Amir Temur xiyoboni</i>",
+      parse_mode: 'HTML',
     });
     return;
   }
   // /xarita va boshqa har qanday xabar
+  // Oddiy matn - manzil sifatida qidiramiz
+  if (text && !text.startsWith('/') && text.length >= 3 && text.length <= 120) {
+    await tg('sendChatAction', { chat_id: chat, action: 'find_location' });
+    const place = await geocode(text);
+    if (place) return await sendNearby(chat, place.lat, place.lng, place.name);
+    await tg('sendMessage', {
+      chat_id: chat, parse_mode: 'HTML',
+      text: `"${esc(text)}" manzili topilmadi 😕\n\nAniqroq yozib ko'ring, masalan: <i>Chilonzor 9 kvartal</i>, <i>Yunusobod 4</i>, <i>Olmazor metro</i>.\nYoki 📍 joylashuvingizni yuboring.`,
+      reply_markup: { inline_keyboard: [[mapButton()]] },
+    });
+    return;
+  }
+
   await tg('sendMessage', {
     chat_id: chat, parse_mode: 'HTML',
     text: "Do'konlarni ko'rish uchun xaritani oching 👇\nYordam: /yordam",
@@ -387,7 +424,7 @@ Deno.serve(async (req) => {
       allowed_updates: r.allowed_updates ?? null,
       last_error: r.last_error_message ?? null,
       last_error_at: r.last_error_date ? new Date(r.last_error_date * 1000).toISOString() : null,
-      expected_url: FN_URL, service_key: !!SERVICE_KEY, version: 2,
+      expected_url: FN_URL, service_key: !!SERVICE_KEY, version: 3,
     });
   }
 
