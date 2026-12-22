@@ -69,7 +69,11 @@ async function rpc(fn, args) {
 }
 
 const shopKind = (s) => SHOP_UZ[s.osm_shop] || CAT[s.category]?.label || "Do'kon";
-const shopTitle = (s) => s.name || shopKind(s);
+// OSM'da nom o'rniga tur yozilgan bo'lsa ("Магазин", "Dorixona", "Шиномонтаж") - nomsiz deb hisoblaymiz
+const GENERIC_NAME = /^(магазин|магазин продуктов|продуктовый магазин|продуктовый|продукты|минимаркет|мини[ -]?маркет|mini[ -]?market|market|маркет|супермаркет|supermarket|универсам|гастроном|киоск|kiosk|shop|дукон|дала дукон|do'?kon|озик[ -]?овкат|oziq[ -]?ovqat( do'?koni)?|аптека|dorixona|pharmacy|apteka|автосервис|вулканизация|шиномонтаж|замена масла|автозапчасти|автомастерская|сто|парикмахерская|хозмаг|хозтовары|химчистка|базарчик|вино[ -]водка|non|хлеб|лепешки|лепёшки|иссик нон|самса|стройматериалы|зоомагазин|мебель|салон красоты|ателье( мод)?|канцтовары|цветы|овощи( и)?( фрукты)?|фрукты|мясо|мясной|сигареты|сиги|табак)$/;
+const normName = (n) => String(n).replace(/["«»`]/g, '').replace(/[ʻ’‘]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase();
+const realName = (s) => (s.name && !GENERIC_NAME.test(normName(s.name)) ? s.name : null);
+const shopTitle = (s) => realName(s) || shopKind(s);
 
 // Foydalanuvchi belgisi (3 soat) ish vaqtidan ustun
 function statusOf(s) {
@@ -381,7 +385,7 @@ function draw() {
       type: 'Feature',
       geometry: { type: 'Point', coordinates: [s.lng, s.lat] },
       properties: {
-        id: s.id, category: s.category, title: s.name || '', st: code, sort: (code === 1 ? 4 : code === 2 ? 2 : 0) + (b ? 1 : 0),
+        id: s.id, category: s.category, title: realName(s) || '', st: code, sort: (code === 1 ? 4 : code === 2 ? 2 : 0) + (b ? 1 : 0),
         icon: b ? `brand-${b.key}-${code}` : `pin-${s.category}-${code}`,
       },
     });
@@ -415,7 +419,7 @@ function openSheet(s) {
     : "Bilsangiz, pastda belgilab qo'ying";
   const dest = `${s.lat},${s.lng}`;
   const brand = brandOf(s);
-  const sub = [brand ? `${brand.label} tarmog'i` : s.name ? shopKind(s) : cat.label, s.distance_m != null && `${distText(s.distance_m)} uzoqlikda`].filter(Boolean).join(' · ');
+  const sub = [brand ? `${brand.label} tarmog'i` : realName(s) ? shopKind(s) : cat.label, s.distance_m != null && `${distText(s.distance_m)} uzoqlikda`].filter(Boolean).join(' · ');
 
   $('#sheet').innerHTML = `
     <div class="grip"></div>
@@ -616,7 +620,7 @@ function hoursQuest(title) {
 
 function questsHTML(s) {
   const out = [];
-  if (!s.name && !answered(s.id, 'name')) {
+  if (!realName(s) && !answered(s.id, 'name')) {
     out.push(`
       <div class="quest" data-quest="name">
         <p>🏷 Bu do'konning nomini bilasizmi?<small>Peshtoqda yozilgan nomni kiriting</small></p>
