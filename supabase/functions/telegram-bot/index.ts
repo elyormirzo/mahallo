@@ -160,8 +160,11 @@ async function sendShopCard(chat: number, id: number) {
 // Manzil: avval o'zimizning bazadan (mahalla, kvartal, metro, ko'cha), topilmasa Nominatim
 const KIND_UZ: Record<string, string> = { mahalla: '', metro: ' (metro)', kocha: " (ko'cha)", joy: '' };
 async function geocode(q: string): Promise<{ lat: number; lng: number; name: string } | null> {
-  const own = await rpc<{ name: string; kind: string; lat: number; lng: number }[]>('search_places', { p_q: q, p_limit: 1 });
-  if (own?.[0]) return { lat: own[0].lat, lng: own[0].lng, name: own[0].name + (KIND_UZ[own[0].kind] ?? '') };
+  const own = await rpc<{ name: string; kind: string; lat: number; lng: number }[]>('search_places', { p_q: q, p_limit: 6 }) ?? [];
+  // So'rovda "metro" yoki "bozor" bo'lsa, shu turdagi joyni afzal ko'ramiz
+  const want = /metro|метро/i.test(q) ? 'metro' : /bozor|рынок|базар/i.test(q) ? 'joy' : /kv|mavze|massiv|квартал/i.test(q) ? 'mahalla' : '';
+  const best = (want && own.find((p) => p.kind === want)) || own[0];
+  if (best) return { lat: best.lat, lng: best.lng, name: best.name + (KIND_UZ[best.kind] ?? '') };
   return await nominatim(q);
 }
 

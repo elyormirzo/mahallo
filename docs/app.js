@@ -398,7 +398,9 @@ async function findPlaces(q) {
   let out = [];
   try {
     const own = await rpc('search_places', { p_q: q, p_limit: 6 });
-    out = (own || []).map((p) => ({
+    const want = /metro|метро/i.test(q) ? 'metro' : /bozor|рынок|базар/i.test(q) ? 'joy' : '';
+    const sorted = want ? [...(own || [])].sort((a, b) => (b.kind === want) - (a.kind === want)) : (own || []);
+    out = sorted.map((p) => ({
       lat: p.lat, lng: p.lng, title: p.name,
       icon: (PLACE_KIND[p.kind] || PLACE_KIND.joy)[0], sub: (PLACE_KIND[p.kind] || PLACE_KIND.joy)[1] + ', Toshkent',
     }));
