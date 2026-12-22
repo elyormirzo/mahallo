@@ -343,17 +343,19 @@ function openSheet(s) {
       </div>
     </div>
     <span class="badge ${cls}"><span class="dot"></span>${label}</span>
-    <div class="note">${esc(note)}</div>
+    <div class="note">${esc(note)}${s.last_confirmed_at ? ` · <span class="ok">✓ Tasdiqlangan ${esc(daysAgo(s.last_confirmed_at))}</span>` : ''}</div>
     <div class="cards">
       <div class="card"><div class="i">🕒</div><div class="t">
         <small>Ish vaqti</small>
         ${today ? `<b>Bugun: ${esc(today)}</b>` : `<span>Ko'rsatilmagan</span>`}
         ${week && week.length > 1 ? `<div class="week">${week.map(([d, t], i) =>
           `<span class="d ${i === todayIdx ? 'today' : ''}">${d}</span><span class="${i === todayIdx ? 'today' : ''}">${esc(t)}</span>`).join('')}</div>` : ''}
+        ${s.opening_hours && !answered(s.id, 'opening_hours') ? `<button class="linkbtn" data-q-open="opening_hours">✏️ Noto'g'rimi? Tuzating</button>` : ''}
       </div></div>
       ${s.address ? `<div class="card"><div class="i">📍</div><div class="t"><small>Manzil</small>${esc(s.address)}</div></div>` : ''}
       ${s.phone ? `<div class="card"><div class="i">📞</div><div class="t"><small>Telefon</small><a href="tel:${esc(s.phone.replace(/[^\d+]/g, ''))}">${esc(s.phone)}</a></div></div>` : ''}
     </div>
+    ${questsHTML(s)}
     <div class="ask">
       <p>Hozir ochiqmi?<small>Belgingiz 3 soat davomida boshqalarga yordam beradi</small></p>
       <div class="row">
@@ -372,6 +374,104 @@ function openSheet(s) {
   if (inTelegram) tg.BackButton.show();
 }
 
+// ---------- Bir bosishli savollar ----------
+const HOURS_PRESETS = [
+  ['Mo-Su 08:00-22:00', '08:00–22:00'],
+  ['Mo-Su 09:00-21:00', '09:00–21:00'],
+  ['Mo-Su 07:00-23:00', '07:00–23:00'],
+  ['Mo-Sa 09:00-18:00', 'Du–Sh 09:00–18:00'],
+  ['24/7', '24 soat'],
+];
+
+function answered(id, field) {
+  try { return Date.now() - (+localStorage.getItem(`q:${id}:${field}`) || 0) < 24 * 3600e3; } catch { return false; }
+}
+function markAnswered(id, field) {
+  try { localStorage.setItem(`q:${id}:${field}`, String(Date.now())); } catch {}
+}
+function daysAgo(ts) {
+  const d = Math.floor((Date.now() - new Date(ts).getTime()) / 86400e3);
+  return d <= 0 ? 'bugun' : d === 1 ? 'kecha' : `${d} kun oldin`;
+}
+
+function hoursQuest(title) {
+  return `
+    <div class="quest" data-quest="opening_hours">
+      <p>🕒 ${title}</p>
+      <div class="qchips">
+        ${HOURS_PRESETS.map(([v, l]) => `<button class="qchip" data-q="opening_hours" data-v="${v}">${l}</button>`).join('')}
+        <button class="qchip ghost" data-q-other>Boshqa vaqt…</button>
+      </div>
+      <div class="qother" hidden>
+        <div class="row">
+          <label class="time"><small>Ochiladi</small><input type="time" id="qFrom" value="08:00"></label>
+          <label class="time"><small>Yopiladi</small><input type="time" id="qTo" value="22:00"></label>
+        </div>
+        <button class="btn primary" data-q-save-hours>Saqlash</button>
+      </div>
+    </div>`;
+}
+
+function questsHTML(s) {
+  const out = [];
+  if (!s.opening_hours && !answered(s.id, 'opening_hours')) out.push(hoursQuest('Ish vaqtini bilasizmi?'));
+  if (!s.phone && !answered(s.id, 'phone')) {
+    out.push(`
+      <div class="quest" data-quest="phone">
+        <p>📞 Telefon raqamini bilasizmi?</p>
+        <div class="qrow">
+          <input type="tel" id="qPhone" inputmode="tel" placeholder="+998 90 123 45 67" autocomplete="off">
+          <button class="btn primary" data-q-save-phone>Saqlash</button>
+        </div>
+      </div>`);
+  }
+  const fresh = s.last_confirmed_at && Date.now() - new Date(s.last_confirmed_at).getTime() < 30 * 86400e3;
+  if (!fresh && !answered(s.id, 'exists')) {
+    out.push(`
+      <div class="quest" data-quest="exists">
+        <p>📍 Bu do'kon hali ham shu yerdami?${s.closed_votes ? `<small>${s.closed_votes} kishi "yopilgan" dedi</small>` : ''}</p>
+        <div class="row">
+          <button class="btn open" data-q="exists" data-v="yes">✓ Ha, bor</button>
+          <button class="btn closed" data-q="exists" data-v="no">✕ Yopilgan</button>
+        </div>
+      </div>`);
+  }
+  if (!out.length) return '';
+  return `<div class="quests"><div class="qhead">Yordam bering · ${out.length} ta savol</div>${out.join('')}</div>`;
+}
+
+async function sendEdit(field, value, btn) {
+  const id = state.selectedId;
+  const s = state.shops.find((x) => x.id === id);
+  if (btn) btn.disabled = true;
+  try {
+    const res = await rpc('suggest_edit', { p_shop_id: id, p_field: field, p_value: value });
+    markAnswered(id, field);
+    tg?.HapticFeedback?.notificationOccurred('success');
+    if (res === 'yashirildi') {
+      state.shops = state.shops.filter((x) => x.id !== id);
+      closeSheet(); draw();
+      toast("Rahmat! Do'kon yopilgan deb belgilandi va xaritadan olindi.");
+      return;
+    }
+    if (s && res === 'saqlandi') {
+      if (field === 'opening_hours') s.opening_hours = value;
+      if (field === 'phone') s.phone = value.replace(/[^\d+]/g, '').replace(/^(\d{9})$/, '+998$1');
+      s.last_confirmed_at = new Date().toISOString();
+      if (field === 'exists') s.closed_votes = 0;
+      draw();
+    }
+    if (s && res === 'qabul_qilindi' && field === 'exists') s.closed_votes = (s.closed_votes || 0) + 1;
+    toast(res === 'saqlandi' ? 'Rahmat! Ma\'lumot yangilandi ✅'
+      : field === 'exists' ? 'Rahmat! Yana boshqalar tasdiqlasa, xaritadan olinadi.'
+      : 'Rahmat! Yana bir kishi tasdiqlasa, yangilanadi 👍');
+    if (s) openSheet(s);
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    toast(/suggest_edit|Could not find|404/.test(err.message) ? 'Bu funksiya tez orada ishga tushadi' : err.message);
+  }
+}
+
 function closeSheet() {
   $('#sheet').hidden = true;
   state.selectedId = null;
@@ -381,6 +481,32 @@ function closeSheet() {
 
 $('#sheet').addEventListener('click', async (e) => {
   if (e.target.closest('#sheetClose')) return closeSheet();
+
+  // Bir bosishli savollar
+  const q = e.target.closest('[data-q]');
+  if (q) return sendEdit(q.dataset.q, q.dataset.v, q);
+  if (e.target.closest('[data-q-other]')) {
+    const box = e.target.closest('.quest').querySelector('.qother');
+    box.hidden = !box.hidden;
+    return;
+  }
+  if (e.target.closest('[data-q-save-hours]')) {
+    const from = $('#qFrom').value, to = $('#qTo').value;
+    if (!from || !to) return toast('Vaqtni tanlang');
+    return sendEdit('opening_hours', `Mo-Su ${from}-${to}`, e.target.closest('button'));
+  }
+  if (e.target.closest('[data-q-save-phone]')) {
+    const v = $('#qPhone').value.trim();
+    if (v.replace(/\D/g, '').length < 7) return toast('Telefon raqamini to\'liq yozing');
+    return sendEdit('phone', v, e.target.closest('button'));
+  }
+  if (e.target.closest('[data-q-open]')) {
+    const btn = e.target.closest('[data-q-open]');
+    btn.insertAdjacentHTML('afterend', hoursQuest('To\'g\'ri ish vaqtini tanlang'));
+    btn.remove();
+    return;
+  }
+
   const b = e.target.closest('[data-report]');
   if (!b) return;
   const id = state.selectedId;
