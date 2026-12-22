@@ -348,3 +348,12 @@ dialog h2 { margin: -10px 0 0; font-size: 21px; font-weight: 800; }
 .results small { display: block; color: var(--muted); font-size: 12px; }
 .results .empty { padding: 12px; color: var(--muted); font-size: 14px; }
 body.searching .chips { display: none; }
+
+/* Keng ekranlar (kompyuter): kartochka va panellar o'rtacha kenglikda */
+@media (min-width: 700px) {
+  .sheet, .panel { left: 16px; right: auto; width: 440px; bottom: 16px; border-radius: 24px; max-height: calc(100% - 140px); }
+  .bar, .search, .results { max-width: 520px; }
+  .dock { left: auto; right: 16px; width: auto; }
+  .dock .pill.primary { margin-left: 0; }
+  .toast { bottom: 24px; }
+}
