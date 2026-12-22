@@ -17,7 +17,7 @@
   --shadow-sm: 0 1px 2px rgba(16, 24, 20, .06), 0 2px 8px rgba(16, 24, 20, .08);
   --shadow: 0 8px 28px rgba(16, 24, 20, .16), 0 2px 6px rgba(16, 24, 20, .08);
   --r: 16px;
-  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-t: calc(env(safe-area-inset-top, 0px) + var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
   --safe-b: env(safe-area-inset-bottom, 0px);
 }
 @media (prefers-color-scheme: dark) {
@@ -357,3 +357,6 @@ body.searching .chips { display: none; }
   .dock .pill.primary { margin-left: 0; }
   .toast { bottom: 24px; }
 }
+
+.iconbtn[hidden] { display: none; }
+.bar .iconbtn + .iconbtn { margin-left: -4px; }

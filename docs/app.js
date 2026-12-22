@@ -98,6 +98,26 @@ if (inTelegram) {
   });
 }
 
+// ---------- Katta ekran (Telegram) ----------
+if (inTelegram) {
+  const btn = $('#btnExpand');
+  const canFull = typeof tg.requestFullscreen === 'function' && tg.isVersionAtLeast?.('8.0');
+  const desktop = ['tdesktop', 'macos', 'weba', 'webk', 'web'].includes(tg.platform);
+  // Telefonda Mini App allaqachon butun ekran; tugma kompyuterda yoki to'liq ekran mumkin bo'lganda chiqadi
+  if (canFull || desktop) {
+    btn.hidden = false;
+    btn.addEventListener('click', () => {
+      if (canFull) {
+        if (tg.isFullscreen) tg.exitFullscreen(); else tg.requestFullscreen();
+      } else {
+        tg.openLink(location.origin + location.pathname + location.search);
+      }
+    });
+    tg.onEvent?.('fullscreenFailed', () => tg.openLink(location.origin + location.pathname + location.search));
+    tg.onEvent?.('fullscreenChanged', () => btn.setAttribute('aria-pressed', !!tg.isFullscreen));
+  }
+}
+
 // ---------- Filtr tugmalari ----------
 function renderChips() {
   $('#chips').innerHTML =
