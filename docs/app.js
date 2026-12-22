@@ -309,13 +309,30 @@ const geolocate = new maplibregl.GeolocateControl({
   fitBoundsOptions: { maxZoom: 15.5 },
 });
 map.addControl(geolocate, 'bottom-right');
-$('#btnLocate').addEventListener('click', () => geolocate.trigger());
+$('#btnLocate').addEventListener('click', () => { askAddress._shown = false; geolocate.trigger(); });
 geolocate.on('error', () => {
-  // Joylashuv o'chiq yoki ruxsat berilmagan: manzil qidiruvini ochamiz
-  toast("Joylashuv o'chiq. Manzilni yozing yoki xaritani suring 👆", 4000);
-  toggleSearch(true);
-  searchInput.placeholder = 'Joylashuv o\'chiq — manzilni yozing: Chilonzor 9, Yunusobod 4…';
+  // Joylashuv o'chiq yoki ruxsat berilmagan: avval so'raymiz, keyin manzil qidiruvini ochamiz
+  if (askAddress._shown) return;
+  askAddress._shown = true;
+  askAddress();
 });
+
+function openAddressSearch() {
+  toggleSearch(true);
+  searchInput.placeholder = 'Manzil: Chilonzor 9, Yunusobod 4, Olmazor metro…';
+}
+
+function askAddress() {
+  const q = "Joylashuvingizni aniqlab bo'lmadi. Manzilni yozasizmi?";
+  if (inTelegram && typeof tg.showConfirm === 'function' && tg.isVersionAtLeast?.('6.2')) {
+    tg.showConfirm(q, (ok) => { if (ok) openAddressSearch(); });
+    return;
+  }
+  const box = $('#geoAsk');
+  box.hidden = false;
+  box.querySelector('[data-yes]').onclick = () => { box.hidden = true; openAddressSearch(); };
+  box.querySelector('[data-no]').onclick = () => { box.hidden = true; };
+}
 
 map.on('load', () => {
   // Uslubdagi POI belgilarini yashiramiz - bizning pinlar ko'rinsin
