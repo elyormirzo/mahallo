@@ -33,10 +33,27 @@ function parseDays(sel) {
   return [...out];
 }
 
+// Turli yozuvlarni standart ko'rinishga keltirish:
+// "PH,Mo-Su 08:00-22:00+", "7/24", "Пн-Сб 09:00-20:00, Вс 13:00-20:00", "Har kuni 08:00 dan 24:00 gacha"
+const RU_DAYS = { 'пн': 'Mo', 'вт': 'Tu', 'ср': 'We', 'чт': 'Th', 'пт': 'Fr', 'сб': 'Sa', 'вс': 'Su' };
+function normalize(str) {
+  let s = str.trim();
+  if (/^(7\/24|24\/7|24 ?soat|kruglosutochno|круглосуточно)$/i.test(s)) return '24/7';
+  const har = /^har kuni\s+(\d{1,2}[:.]\d{2})\s*(?:dan|-)\s*(\d{1,2}[:.]\d{2})\s*(?:gacha)?$/i.exec(s);
+  if (har) return `Mo-Su ${har[1].replace('.', ':')}-${har[2].replace('.', ':')}`;
+  s = s.replace(/(пн|вт|ср|чт|пт|сб|вс)/gi, (m) => RU_DAYS[m.toLowerCase()]);
+  s = s.replace(/(\d{1,2}:\d{2})\+/g, '$1');                 // "22:00+" -> "22:00"
+  s = s.replace(/\bPH\s*,\s*/g, '').replace(/,\s*PH\b/g, ''); // bayram belgisi
+  s = s.replace(/([A-Z][a-z])\s*:\s+/g, '$1 ');                // "Mo-Sa : 09:00"
+  s = s.replace(/(\d)\s*-\s*(\d)/g, '$1-$2');                  // "09:00 - 18:00"
+  s = s.replace(/(\d),\s*(?=[A-Z][a-z](?:-[A-Z][a-z])?\s+\d)/g, '$1; '); // "18:00, Sa 10:00-14:00"
+  return s;
+}
+
 // Natija: week[0..6] = [[start,end],...] daqiqalarda (end > 1440 bo'lishi mumkin - yarim tundan keyin)
 export function parseHours(str) {
   if (!str || typeof str !== 'string') return null;
-  const s = str.trim();
+  const s = normalize(str);
   if (s === '24/7') return { always: true };
   const week = Array.from({ length: 7 }, () => []); // ko'rsatilmagan kunlar - yopiq
   let any = false;
@@ -46,7 +63,7 @@ export function parseHours(str) {
     if (/^PH\b/.test(rule)) continue; // bayramlar - e'tiborsiz
     let days = [0, 1, 2, 3, 4, 5, 6];
     let rest = rule;
-    const dm = /^((?:[A-Z][a-z](?:-[A-Z][a-z])?\s*,?\s*)+)(?:,\s*PH)?\s+(.*)$/.exec(rule);
+    const dm = /^((?:[A-Z][a-z](?:-[A-Z][a-z])?\s*,?\s*)+?)(?:,\s*PH)?\s+(\d.*|off|closed|24\/7)$/i.exec(rule);
     if (dm) {
       days = parseDays(dm[1].replace(/\s+/g, ''));
       if (!days) return null;

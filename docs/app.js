@@ -369,7 +369,7 @@ function openSheet(s) {
     <div class="cards">
       <div class="card"><div class="i">🕒</div><div class="t">
         <small>Ish vaqti</small>
-        ${today ? `<b>Bugun: ${esc(today)}</b>` : `<span>Ko'rsatilmagan</span>`}
+        ${today ? `<b>Bugun: ${esc(today)}</b>` : s.opening_hours ? `<span>${esc(s.opening_hours)}</span>` : `<span>Ko'rsatilmagan</span>`}
         ${week && week.length > 1 ? `<div class="week">${week.map(([d, t], i) =>
           `<span class="d ${i === todayIdx ? 'today' : ''}">${d}</span><span class="${i === todayIdx ? 'today' : ''}">${esc(t)}</span>`).join('')}</div>` : ''}
         ${s.opening_hours && !answered(s.id, 'opening_hours') ? `<button class="linkbtn" data-q-open="opening_hours">✏️ Noto'g'rimi? Tuzating</button>` : ''}
@@ -553,6 +553,16 @@ function hoursQuest(title) {
 
 function questsHTML(s) {
   const out = [];
+  if (!s.name && !answered(s.id, 'name')) {
+    out.push(`
+      <div class="quest" data-quest="name">
+        <p>🏷 Bu do'konning nomini bilasizmi?<small>Peshtoqda yozilgan nomni kiriting</small></p>
+        <div class="qrow">
+          <input type="text" id="qName" maxlength="80" placeholder="Masalan: Baraka market" autocomplete="off">
+          <button class="btn primary" data-q-save-name>Saqlash</button>
+        </div>
+      </div>`);
+  }
   if (!s.opening_hours && !answered(s.id, 'opening_hours')) out.push(hoursQuest('Ish vaqtini bilasizmi?'));
   if (!s.phone && !answered(s.id, 'phone')) {
     out.push(`
@@ -595,6 +605,7 @@ async function sendEdit(field, value, btn) {
     }
     if (s && res === 'saqlandi') {
       if (field === 'opening_hours') s.opening_hours = value;
+      if (field === 'name') s.name = value.replace(/\s+/g, ' ');
       if (field === 'phone') s.phone = value.replace(/[^\d+]/g, '').replace(/^(\d{9})$/, '+998$1');
       s.last_confirmed_at = new Date().toISOString();
       if (field === 'exists') s.closed_votes = 0;
@@ -638,6 +649,11 @@ $('#sheet').addEventListener('click', async (e) => {
     const from = $('#qFrom').value, to = $('#qTo').value;
     if (!from || !to) return toast('Vaqtni tanlang');
     return sendEdit('opening_hours', `Mo-Su ${from}-${to}`, e.target.closest('button'));
+  }
+  if (e.target.closest('[data-q-save-name]')) {
+    const v = $('#qName').value.trim();
+    if (v.length < 2) return toast('Nomni yozing');
+    return sendEdit('name', v, e.target.closest('button'));
   }
   if (e.target.closest('[data-q-save-phone]')) {
     const v = $('#qPhone').value.trim();
