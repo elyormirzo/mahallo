@@ -176,6 +176,57 @@ const BRANDS = [
   ['olma', /^olma\b/i, 'Olma', 'O', '#3aaa35'],
 ].map(([key, re, label, text, color]) => ({ key, re, label, text, color }));
 const BRAND = Object.fromEntries(BRANDS.map((b) => [b.key, b]));
+// Rasmiy logotiplar (faqat brend ruxsati bilan): docs/brands/logos.json -> { "korzinka": "korzinka.png" }
+async function loadBrandLogos() {
+  let manifest = {};
+  try {
+    const r = await fetch('brands/logos.json', { cache: 'no-cache' });
+    if (r.ok) manifest = await r.json();
+  } catch { /* logotiplarsiz davom etamiz */ }
+  await Promise.all(Object.entries(manifest).map(([key, file]) => new Promise((done) => {
+    const b = BRAND[key];
+    if (!b || typeof file !== 'string') return done();
+    const img = new Image();
+    img.onload = () => { b.logo = `brands/${file}`; b.img = img; done(); };
+    img.onerror = () => done();
+    img.src = `brands/${file}`;
+  })));
+}
+const brandLogosReady = loadBrandLogos();
+
+function makeLogoPin(b, st) {
+  const pr = 2, w = 44, h = 52;
+  const c = document.createElement('canvas');
+  c.width = w * pr; c.height = h * pr;
+  const x = c.getContext('2d');
+  x.scale(pr, pr);
+  const cx = w / 2, cy = 20, r = 17;
+  x.fillStyle = 'rgba(0,0,0,.18)';
+  x.beginPath(); x.ellipse(cx, h - 3, 6, 2.5, 0, 0, Math.PI * 2); x.fill();
+  x.globalAlpha = st === 0 ? 0.45 : 1;
+  x.beginPath();
+  x.arc(cx, cy, r, Math.PI * 0.78, Math.PI * 2.22);
+  x.lineTo(cx, h - 5);
+  x.closePath();
+  x.fillStyle = b.color; x.strokeStyle = '#fff'; x.lineWidth = 2.5;
+  x.fill(); x.stroke();
+  // ichki oq doira va logotip (nisbatini saqlab, doiraga sig'diriladi)
+  const ir = r - 3;
+  x.beginPath(); x.arc(cx, cy, ir, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill();
+  x.save(); x.beginPath(); x.arc(cx, cy, ir, 0, Math.PI * 2); x.clip();
+  const box = ir * 1.6, k = Math.min(box / b.img.naturalWidth, box / b.img.naturalHeight);
+  const iw = b.img.naturalWidth * k, ih = b.img.naturalHeight * k;
+  x.drawImage(b.img, cx - iw / 2, cy - ih / 2, iw, ih);
+  x.restore();
+  x.globalAlpha = 1;
+  if (st !== 2) {
+    x.beginPath(); x.arc(cx + 13, cy - 13, 5.5, 0, Math.PI * 2);
+    x.fillStyle = st === 1 ? '#16a34a' : '#e5484d'; x.fill();
+    x.strokeStyle = '#fff'; x.lineWidth = 2; x.stroke();
+  }
+  return { width: c.width, height: c.height, data: x.getImageData(0, 0, c.width, c.height).data };
+}
+
 const brandOf = (s) => (s.name ? BRANDS.find((b) => b.re.test(s.name)) : null) || null;
 
 function makeBrandPin(color, text, st) {
@@ -277,6 +328,18 @@ map.on('load', () => {
   for (const b of BRANDS) {
     for (const st of [0, 1, 2]) map.addImage(`brand-${b.key}-${st}`, makeBrandPin(b.color, b.text, st), { pixelRatio: 2 });
   }
+  // Logotiplar yuklangach, harfli belgilar o'rniga logotipli pinlar
+  brandLogosReady.then(() => {
+    for (const b of BRANDS) {
+      if (!b.img) continue;
+      for (const st of [0, 1, 2]) {
+        const id = `brand-${b.key}-${st}`;
+        if (map.hasImage(id)) map.removeImage(id);
+        map.addImage(id, makeLogoPin(b, st), { pixelRatio: 2 });
+      }
+    }
+    draw();
+  });
 
   map.addSource('shops', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   const colorExpr = ['match', ['get', 'category'], ...CATS.flatMap(([id, , , c]) => [id, c]), '#6b7280'];
@@ -425,7 +488,7 @@ function openSheet(s) {
     <div class="grip"></div>
     <button class="close" id="sheetClose" aria-label="Yopish">✕</button>
     <div class="head">
-      ${brand ? `<div class="avatar brand" style="--b:${brand.color}">${esc(brand.text)}</div>` : `<div class="avatar" style="--c:${cat.color}">${cat.icon}</div>`}
+      ${brand?.logo ? `<div class="avatar logo"><img src="${brand.logo}" alt="${esc(brand.label)}"></div>` : brand ? `<div class="avatar brand" style="--b:${brand.color}">${esc(brand.text)}</div>` : `<div class="avatar" style="--c:${cat.color}">${cat.icon}</div>`}
       <div>
         <h2>${esc(shopTitle(s))}</h2>
         <div class="sub">${esc(sub)}</div>

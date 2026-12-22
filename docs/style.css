@@ -365,3 +365,6 @@ body.searching .chips { display: none; }
   background: var(--b); border-color: transparent; color: #fff;
   font-weight: 800; font-size: 20px; letter-spacing: -.5px;
 }
+
+.avatar.logo { background: #fff; border: 1px solid var(--line); padding: 6px; }
+.avatar.logo img { width: 100%; height: 100%; object-fit: contain; }
