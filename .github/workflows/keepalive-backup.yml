@@ -1,0 +1,60 @@
+# Mahallo: Supabase'ni "uyg'oq" saqlash va haftalik zaxira nusxa
+# - Har kuni: bazaga kichik so'rov (bepul loyiha 7 kun faolsiz tursa pauzaga tushadi)
+# - Har dushanba: do'konlar ro'yxatini (ochiq ustunlar) JSON qilib, 90 kunlik artefakt sifatida saqlash
+name: keepalive-backup
+
+on:
+  schedule:
+    - cron: '17 3 * * *'   # har kuni 08:17 (Toshkent)
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+env:
+  SUPABASE_URL: https://yxpksuhgehxviustyrta.supabase.co
+  # Ochiq (publishable) kalit - saytda ham ochiq turadi, maxfiy emas
+  SUPABASE_KEY: sb_publishable_bBeFicSZ0Tj7WRCZe_24Mg_e4MxSw-W
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Bazani uyg'otish
+        run: |
+          code=$(curl -s -o /tmp/r.json -w '%{http_code}' -X POST "$SUPABASE_URL/rest/v1/rpc/nearby_shops" \
+            -H "apikey: $SUPABASE_KEY" -H 'Content-Type: application/json' \
+            -d '{"p_lat":41.3111,"p_lng":69.2797,"p_radius_m":500,"p_limit":5}')
+          echo "HTTP $code"; head -c 300 /tmp/r.json; echo
+          test "$code" = 200
+
+      - name: Zaxira nusxa (dushanba yoki qo'lda ishga tushirilganda)
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] && [ "$(date -u +%u)" != "1" ]; then
+            echo "Bugun dushanba emas - zaxira o'tkazib yuborildi"; exit 0
+          fi
+          cols='id,osm_type,osm_id,name,category,osm_shop,address,phone,website,opening_hours,location,source,created_at,updated_at,hidden'
+          mkdir -p backup; : > backup/parts.txt
+          off=0
+          while :; do
+            f="backup/part_$off.json"
+            curl -sf "$SUPABASE_URL/rest/v1/shops?select=$cols&order=id&limit=1000&offset=$off" \
+              -H "apikey: $SUPABASE_KEY" -o "$f"
+            n=$(jq length "$f"); echo "offset $off: $n"
+            echo "$f" >> backup/parts.txt
+            [ "$n" -lt 1000 ] && break
+            off=$((off+1000))
+          done
+          jq -s 'add' $(cat backup/parts.txt) > "backup/shops_$(date -u +%Y-%m-%d).json"
+          rm backup/part_*.json backup/parts.txt
+          echo "Jami: $(jq length backup/shops_*.json) ta do'kon"
+          gzip backup/shops_*.json
+          echo "BACKUP=1" >> "$GITHUB_ENV"
+
+      - name: Zaxirani saqlash
+        if: env.BACKUP == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mahallo-shops-${{ github.run_id }}
+          path: backup/
+          retention-days: 90
