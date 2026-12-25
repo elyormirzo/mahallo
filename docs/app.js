@@ -105,22 +105,28 @@ if (inTelegram) {
 
 // ---------- Katta ekran (Telegram) ----------
 if (inTelegram) {
-  const btn = $('#btnExpand');
+  const icon = $('#btnExpand');
+  const big = $('#btnBig');
   const canFull = typeof tg.requestFullscreen === 'function' && tg.isVersionAtLeast?.('8.0');
-  const desktop = ['tdesktop', 'macos', 'weba', 'webk', 'web'].includes(tg.platform);
-  // Telefonda Mini App allaqachon butun ekran; tugma kompyuterda yoki to'liq ekran mumkin bo'lganda chiqadi
-  if (canFull || desktop) {
-    btn.hidden = false;
-    btn.addEventListener('click', () => {
-      if (canFull) {
-        if (tg.isFullscreen) tg.exitFullscreen(); else tg.requestFullscreen();
-      } else {
-        tg.openLink(location.origin + location.pathname + location.search);
-      }
-    });
-    tg.onEvent?.('fullscreenFailed', () => tg.openLink(location.origin + location.pathname + location.search));
-    tg.onEvent?.('fullscreenChanged', () => btn.setAttribute('aria-pressed', !!tg.isFullscreen));
-  }
+  const desktop = ['tdesktop', 'macos', 'weba', 'webk', 'web', 'unigram'].includes(tg.platform);
+  const openInBrowser = () => tg.openLink(location.origin + location.pathname + location.search);
+  const toggle = () => {
+    if (canFull) { if (tg.isFullscreen) tg.exitFullscreen(); else tg.requestFullscreen(); }
+    else openInBrowser();
+  };
+  const sync = () => {
+    const full = !!tg.isFullscreen;
+    big.hidden = !desktop || full;          // kompyuterda, kichik oynada - katta ko'rinadigan tugma
+    icon.hidden = !(canFull || desktop) || !big.hidden; // to'liq ekranda - qaytish uchun kichik tugma
+    icon.setAttribute('aria-pressed', full);
+    icon.title = full ? 'Kichik oynaga qaytish' : 'Katta ekranda ochish';
+    document.body.classList.toggle('hasbig', !big.hidden);
+  };
+  big.addEventListener('click', toggle);
+  icon.addEventListener('click', toggle);
+  tg.onEvent?.('fullscreenFailed', openInBrowser);
+  tg.onEvent?.('fullscreenChanged', sync);
+  sync();
 }
 
 // ---------- Filtr tugmalari ----------

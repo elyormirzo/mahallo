@@ -387,3 +387,16 @@ body.searching .chips { display: none; }
 .geoask p { margin: 0 0 12px; font-size: 15px; }
 
 .avatar.brandcat { background: color-mix(in srgb, var(--c) 18%, var(--bg)); border: 2px solid var(--c); }
+
+/* Kompyuterdagi Telegram: katta ekran tugmasi (ko'zga tashlanadigan) */
+.bigscreen {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin: 8px 12px 0; width: calc(100% - 24px); max-width: 520px;
+  padding: 10px 14px; border: 0; border-radius: 14px;
+  background: linear-gradient(135deg, var(--accent-2), var(--accent)); color: var(--accent-fg);
+  font-weight: 700; font-size: 14.5px; box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 40%, transparent);
+  animation: up .3s ease-out;
+}
+.bigscreen[hidden] { display: none; }
+.bigscreen:active { transform: scale(.98); }
+.hasbig .hint { top: calc(172px + var(--safe-t)); }
